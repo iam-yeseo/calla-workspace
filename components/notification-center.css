@@ -1,0 +1,36 @@
+.nc-page { max-width: 900px; min-width: 0; color: var(--text); }
+.nc-page > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
+.nc-page h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.25; letter-spacing: -.04em; font-weight: 720; }
+.nc-page header p, .nc-meta, .nc-preview, .nc-side, .nc-back { color: var(--muted); }
+.nc-page header p { font-size: 13px; }
+.nc-page header strong { color: var(--primary-hover); }
+.nc-group + .nc-group { margin-top: 24px; }
+.nc-page .nc-group h2 { font-size: 13px; color: var(--muted); margin: 0 0 9px; }
+.nc-group ul { border-top: 1px solid var(--border); }
+.nc-group li { border-bottom: 1px solid var(--border); }
+.nc-page .nc-row {
+  display: flex; width: 100%; align-items: center; gap: 14px; padding: 14px 12px;
+  min-height: 74px; text-align: left; border-radius: 4px;
+}
+.nc-page .nc-row:hover, .nc-page .nc-row:focus-visible { background: var(--surface); }
+.nc-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; background: var(--avatar-violet-bg); color: var(--avatar-violet-fg); }
+.nc-icon[data-task="true"] { background: var(--avatar-teal-bg); color: var(--avatar-teal-fg); }
+.nc-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.nc-copy strong, .nc-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nc-copy strong { font-weight: 590; font-size: 15px; }
+.nc-row[data-unchecked="true"] .nc-copy strong { font-weight: 690; }
+.nc-meta, .nc-side { font-size: 12px; }
+.nc-preview { font-size: 13px; }
+.nc-side { display: grid; justify-items: end; gap: 4px; flex: none; font-variant-numeric: tabular-nums; }
+.nc-state { display: flex; align-items: center; gap: 3px; }
+.nc-row[data-unchecked="true"] .nc-state { color: var(--primary-hover); font-weight: 650; }
+.nc-arrow { color: var(--muted); }
+.nc-empty { padding: 44px 12px; display: grid; justify-items: center; gap: 7px; text-align: center; color: var(--muted); border-block: 1px solid var(--border); }
+.nc-page .nc-empty h2 { margin: 2px 0; font-size: 16px; color: var(--text); }
+.nc-empty button, .nc-page .nc-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--primary-hover); }
+@media (max-width: 767px) {
+  .nc-page > header { margin-bottom: 20px; }
+  .nc-page .nc-row { padding: 12px 2px; gap: 9px; }
+  .nc-icon { width: 30px; height: 30px; }
+  .nc-arrow { display: none; }
+}

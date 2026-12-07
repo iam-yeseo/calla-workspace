@@ -3,6 +3,7 @@ import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissio
 import { buildActivitySeed } from "./activity-seed";
 import type { AttachmentMeta } from "./messenger-types";
 import type { TaskPriority, TaskStatus, WorkLog } from "./task-types";
+import { notificationList, type VisibleNotification } from "./communications";
 export type { TaskPriority, TaskStatus } from "./task-types";
 
 interface TaskRecord {
@@ -60,6 +61,7 @@ export interface Notice {
   title: string;
   body: string;
   createdAt: string;
+  updatedAt: string;
   pinned: boolean;
 }
 
@@ -72,7 +74,7 @@ export interface ActivityData {
   conversations: ConversationRecord[];
   messages: MessageRecord[];
   events: EventRecord[];
-  notices: Notice[];
+  notices: (Omit<Notice, "updatedAt"> & { updatedAt?: string; requestId?: string })[];
   messageNotifications?: {
     id: string; recipientId: string; conversationId: string; messageId: string;
     createdAt: string; checkedAt: string | null;
@@ -118,6 +120,8 @@ export interface ActivitySnapshot {
   events: VisibleEvent[];
   todayEvents: VisibleEvent[];
   notices: Notice[];
+  notifications: VisibleNotification[];
+  uncheckedNotificationCount: number;
   counts: { assigned: number; inProgress: number; unread: number };
 }
 
@@ -181,6 +185,7 @@ export function activityForAccount(
   if (!actor?.active) {
     return {
       tasks: [], workLogs: [], conversations: [], messages: [], events: [], todayEvents: [], notices: [],
+      notifications: [], uncheckedNotificationCount: 0,
       counts: { assigned: 0, inProgress: 0, unread: 0 },
     };
   }
@@ -232,16 +237,18 @@ export function activityForAccount(
     id, title, description, location, startAt, endAt, scope,
   })).sort((a, b) => a.startAt.localeCompare(b.startAt));
   const todayEvents = events.filter(event => event.startAt < tomorrowStart && event.endAt > todayStart.toISOString());
-  const notices = [...data.notices].sort((a, b) =>
-    Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt),
-  );
+  const notices = data.notices.map(({ requestId: _requestId, ...notice }): Notice => ({
+    ...notice, updatedAt: notice.updatedAt ?? notice.createdAt,
+  })).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
+  const notifications = notificationList(data, actor.id, tasks, messages, conversations);
   const assigned = tasks.filter(task => task.assigneeId === actor.id);
   const workLogs = (data.workLogs ?? [])
     .filter(log => canReadWorkLog(actor, log.authorId))
     .map(({ requestId: _requestId, ...log }) => log)
     .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.updatedAt.localeCompare(a.updatedAt));
   return {
-    conversations, tasks, workLogs, messages, events, todayEvents, notices,
+    conversations, tasks, workLogs, messages, events, todayEvents, notices, notifications,
+    uncheckedNotificationCount: notifications.filter(item => item.checkedAt === null).length,
     counts: {
       assigned: assigned.length,
       inProgress: assigned.filter(task => task.status === "진행 중").length,

@@ -1,5 +1,6 @@
 import { PERMISSIONS, type GrantScopes, type PermissionKey, type RoleGrant } from "./admin-policy";
 import type { ActivitySnapshot } from "./activity";
+import { emptyShortcuts, type ShortcutSettings } from "./communications";
 
 export const AVATARS = ["indigo", "teal", "violet", "amber", "rose", "blue"] as const;
 
@@ -33,6 +34,7 @@ export interface WorkspaceSnapshot {
   grantScopes: GrantScopes;
   roleGrants: Record<string, RoleGrant[]>;
   activity: ActivitySnapshot;
+  shortcuts: ShortcutSettings;
 }
 
 export type StoredEmployee = Omit<Employee, "rank" | "position">;
@@ -51,6 +53,7 @@ export interface Configuration {
   roles: WorkspaceRole[];
   ranks: CatalogEntry[];
   positions: CatalogEntry[];
+  shortcuts?: ShortcutSettings;
 }
 
 export interface DemoData {
@@ -64,6 +67,7 @@ export function createDemoData(): DemoData {
     id: "workspace",
     schemaVersion: 2,
     seedVersion: 2,
+    shortcuts: emptyShortcuts(),
     seededAt: new Date().toISOString(),
     generation: crypto.getRandomValues(new Uint32Array(4)).join("-"),
     departments: [

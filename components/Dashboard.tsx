@@ -106,7 +106,7 @@ export function Dashboard({ workspace, onProfile }: { workspace: WorkspaceSnapsh
             <ul className="db-event-list">
               {activity.todayEvents.map(event => (
                 <li key={event.id}>
-                  <a className="db-event-row" href={`#calendar/${encodeURIComponent(event.id)}`} data-scope={event.scope}>
+                  <a className="db-event-row" href={`#calendar/${encodeURIComponent(event.id)}?from=home`} data-scope={event.scope}>
                     <span className="db-event-time">
                       <time dateTime={event.startAt}>{clockTime.format(new Date(event.startAt))}</time>
                       <time dateTime={event.endAt} aria-label={`종료 ${clockTime.format(new Date(event.endAt))}`}>{clockTime.format(new Date(event.endAt))}</time>

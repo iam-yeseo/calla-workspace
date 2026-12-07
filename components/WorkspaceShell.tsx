@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ArrowLeftRight, ArrowRight, Bell, Building2, CalendarDays, ChevronDown,
+  ArrowLeftRight, Bell, CalendarDays, ChevronDown,
   ChevronRight, ChevronsUpDown, CircleEllipsis, ClipboardList, ContactRound,
-  ExternalLink, House, ListTree, LogOut, Megaphone, MessagesSquare,
+  House, ListTree, LogOut, Megaphone, MessagesSquare,
   ShieldCheck, UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -17,7 +17,11 @@ import { TaskRequestForm } from "./TaskRequestForm";
 import { TasksWorkspace } from "./TasksWorkspace";
 import { WorkLogWorkspace } from "./WorkLogWorkspace";
 import { OrganizationWorkspace } from "./OrganizationWorkspace";
-import { ActivityWorkspace, Unavailable } from "./ActivityWorkspace";
+import { Unavailable } from "./ActivityWorkspace";
+import { CalendarWorkspace } from "./CalendarWorkspace";
+import { NoticesWorkspace } from "./NoticesWorkspace";
+import { NotificationCenter } from "./NotificationCenter";
+import { Shortcuts } from "./ExternalShortcuts";
 import "./workspace-shell.css";
 
 type PageId = "home" | "messenger" | "tasks" | "calendar" | "organization" | "directory" | "notices" | "admin" | "notifications" | "more";
@@ -25,21 +29,19 @@ type PageId = "home" | "messenger" | "tasks" | "calendar" | "organization" | "di
 interface Module {
   title: string;
   icon: LucideIcon;
-  details: string;
-  phase?: number;
 }
 
 const pages: Record<PageId, Module> = {
-  home: { title: "홈", icon: House, details: "" },
-  messenger: { title: "메신저", icon: MessagesSquare, details: "개인 메시지, 그룹 채팅, 부서 채널", phase: 3 },
-  tasks: { title: "업무", icon: ClipboardList, details: "배정된 업무, 요청한 업무, 업무일지", phase: 4 },
-  calendar: { title: "캘린더", icon: CalendarDays, details: "개인·부서·전사 일정", phase: 5 },
-  organization: { title: "조직", icon: ListTree, details: "조직도와 직원 프로필", phase: 2 },
-  directory: { title: "직원 목록", icon: ContactRound, details: "직원 검색과 부서별 목록", phase: 2 },
-  notices: { title: "전사 공지사항", icon: Megaphone, details: "중요 공지와 전사 소식", phase: 5 },
-  admin: { title: "관리자", icon: ShieldCheck, details: "직원 계정, 부서, 직급·직책, 접근 권한", phase: 2 },
-  notifications: { title: "알림 센터", icon: Bell, details: "새 업무 요청과 메시지 수신 알림", phase: 5 },
-  more: { title: "더보기", icon: CircleEllipsis, details: "" },
+  home: { title: "홈", icon: House },
+  messenger: { title: "메신저", icon: MessagesSquare },
+  tasks: { title: "업무", icon: ClipboardList },
+  calendar: { title: "캘린더", icon: CalendarDays },
+  organization: { title: "조직", icon: ListTree },
+  directory: { title: "직원 목록", icon: ContactRound },
+  notices: { title: "전사 공지사항", icon: Megaphone },
+  admin: { title: "관리자", icon: ShieldCheck },
+  notifications: { title: "알림 센터", icon: Bell },
+  more: { title: "더보기", icon: CircleEllipsis },
 };
 const navPages: PageId[] = ["home", "messenger", "tasks", "calendar", "organization"];
 const mobilePages: PageId[] = ["home", "messenger", "tasks", "calendar", "more"];
@@ -63,7 +65,6 @@ function readRouteSegment(value: string | undefined) {
 }
 
 type Person = NonNullable<WorkspaceSnapshot["current"]>;
-type Shortcut = "ERP" | "채널톡";
 
 function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
   return (
@@ -137,37 +138,7 @@ function ModuleLink({ page, title }: { page: PageId; title?: string }) {
   );
 }
 
-function Shortcuts() {
-  const [selected, setSelected] = useState<Shortcut | null>(null);
-  return (
-    <div className="ws-shortcuts">
-      <p className="ws-side-label">외부 프로그램</p>
-      {(["ERP", "채널톡"] as const).map((name) => (
-        <button type="button" key={name} onClick={() => setSelected(name)}>
-          {name === "ERP" ? <Building2 size={17} /> : <MessagesSquare size={17} />}
-          <span>{name} 바로가기</span><ExternalLink size={13} className="ws-shortcut-arrow" />
-        </button>
-      ))}
-      <div role="status" className="ws-shortcut-status">{selected && selected + " 주소가 설정되지 않았습니다."}</div>
-    </div>
-  );
-}
-
-function NotificationPlaceholder() {
-  return (
-    <section>
-      <h1 className="ws-page-title">알림 센터</h1>
-      <div className="ws-pending">
-        <span className="ws-pending-icon"><Bell size={28} strokeWidth={1.5} /></span>
-        <h2>5단계에서 제공 예정입니다</h2>
-        <p>{pages.notifications.details}</p>
-      </div>
-      <a className="ws-back-home" href="#home">홈으로 이동<ArrowRight size={15} /></a>
-    </section>
-  );
-}
-
-function More({ admin, onProfile, onSwitch, onLogout }: AccountActions & { admin: boolean }) {
+function More({ admin, shortcuts, onProfile, onSwitch, onLogout }: AccountActions & { admin: boolean } & Pick<WorkspaceSnapshot, "shortcuts">) {
   return <section className="ws-more">
     <h1 className="ws-page-title">더보기</h1>
     <div className="ws-module-list">
@@ -179,7 +150,7 @@ function More({ admin, onProfile, onSwitch, onLogout }: AccountActions & { admin
       <button onClick={onSwitch}><ArrowLeftRight />계정 전환</button>
       <button onClick={onLogout}><LogOut />로그아웃</button>
     </div>
-    <Shortcuts />
+    <Shortcuts shortcuts={shortcuts} />
   </section>;
 }
 
@@ -206,6 +177,7 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   const title = page ? pages[page].title : "접근 안내";
   const department = workspace.departments.find((item) => item.id === person.departmentId)?.name ?? "소속 미지정";
   const actions = { onProfile, onSwitch, onLogout };
+  const unchecked = workspace.activity.uncheckedNotificationCount;
   return (
     <div className="ws-shell" key={person.id}>
       <a className="ws-skip" href="#ws-content" onClick={(event) => { event.preventDefault(); document.getElementById("ws-content")?.focus(); }}>본문으로 건너뛰기</a>
@@ -218,20 +190,23 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
             return <a key={id} href={"#" + id} aria-current={section === id ? "page" : undefined}><Icon size={18} />{label}</a>;
           })}
         </nav>
-        <div className="ws-sidebar-foot"><Shortcuts /><AccountMenu person={person} department={department} side {...actions} /></div>
+        <div className="ws-sidebar-foot"><Shortcuts shortcuts={workspace.shortcuts} /><AccountMenu person={person} department={department} side {...actions} /></div>
       </aside>
       <div className="ws-main">
         <header className="ws-header">
           <div className="ws-breadcrumb"><span>워크스페이스</span><ChevronRight size={14} /><strong>{title}</strong></div>
           <div className="ws-header-actions">
-            <a className="ws-bell" href="#notifications" aria-label="알림 센터" aria-current={page === "notifications" ? "page" : undefined}><Bell size={19} /></a>
+            <a className="ws-bell" href="#notifications" aria-label={`알림 센터, 미확인 ${unchecked}개`} aria-current={page === "notifications" ? "page" : undefined}>
+              <Bell size={19} aria-hidden="true" />
+              {unchecked > 0 && <span className="ws-bell-count" aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
+            </a>
             <span className="ws-header-divider" aria-hidden="true" />
             <AccountMenu person={person} department={department} {...actions} />
           </div>
         </header>
         <main id="ws-content" className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
           {page === "home" ? <Dashboard workspace={workspace} onProfile={onProfile} />
-            : page === "more" ? <More admin={admin} {...actions} />
+            : page === "more" ? <More admin={admin} shortcuts={workspace.shortcuts} {...actions} />
             : page === "admin" ? <AdminWorkspace workspace={workspace} onReset={onReset} />
             : page === "directory" || page === "organization"
               ? <OrganizationWorkspace workspace={workspace} page={page} employeeId={itemId ?? undefined}
@@ -241,9 +216,9 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
               ? <TaskRequestForm key={rawPage} workspace={workspace} params={params} />
             : page === "tasks" && itemId === "journal" ? <WorkLogWorkspace workspace={workspace} params={params} />
             : page === "tasks" ? <TasksWorkspace workspace={workspace} itemId={itemId ?? undefined} params={params} />
-            : page === "calendar" || page === "notices"
-              ? <ActivityWorkspace workspace={workspace} page={page} itemId={itemId ?? undefined} />
-            : page === "notifications" ? <NotificationPlaceholder />
+            : page === "calendar" ? <CalendarWorkspace workspace={workspace} itemId={itemId ?? undefined} params={params} />
+            : page === "notices" ? <NoticesWorkspace workspace={workspace} itemId={itemId ?? undefined} params={params} />
+            : page === "notifications" ? <NotificationCenter workspace={workspace} itemId={itemId ?? undefined} />
             : <Unavailable />}
         </main>
       </div>

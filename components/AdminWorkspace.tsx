@@ -1,21 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, ListTree, PencilLine, Plus, RotateCcw, ShieldCheck, UsersRound, type LucideIcon } from "lucide-react";
+import { Building2, ExternalLink, ListTree, PencilLine, Plus, RotateCcw, ShieldCheck, UsersRound, type LucideIcon } from "lucide-react";
 import { saveCatalogEntry, type CatalogEntry, type PermissionKey, type WorkspaceSnapshot } from "../lib/workspace";
 import { AdminEditor } from "./AdminEditor";
 import { AdminEmployees } from "./AdminEmployees";
+import { ShortcutSettings } from "./ExternalShortcuts";
 import { AdminPermissions } from "./AdminPermissions";
 import "./admin-workspace.css";
 
 type Catalog = "departments" | "ranks" | "positions";
-type AdminTab = "employees" | "departments" | "titles" | "permissions";
+type AdminTab = "employees" | "departments" | "titles" | "permissions" | "shortcuts";
 
 const sections: { id: AdminTab; name: string; icon: LucideIcon; requires: PermissionKey[] }[] = [
   { id: "employees", name: "직원 계정", icon: UsersRound, requires: ["employees.manage", "roles.assign"] },
   { id: "departments", name: "부서", icon: Building2, requires: ["departments.manage"] },
   { id: "titles", name: "직급·직책", icon: ListTree, requires: ["titles.manage"] },
   { id: "permissions", name: "접근 권한", icon: ShieldCheck, requires: ["permissions.manage"] },
+  { id: "shortcuts", name: "외부 프로그램", icon: ExternalLink, requires: ["shortcuts.manage"] },
 ];
 const catalogName: Record<Catalog, string> = { departments: "부서", ranks: "직급", positions: "직책" };
 
@@ -77,6 +79,7 @@ export function AdminWorkspace({ workspace, onReset }: { workspace: WorkspaceSna
     {selected === "titles" && <div className="adm-catalog-grid">
       <CatalogPanel kind="ranks" workspace={workspace} onSaved={setFeedback} /><CatalogPanel kind="positions" workspace={workspace} onSaved={setFeedback} />
     </div>}
+    {selected === "shortcuts" && <ShortcutSettings workspace={workspace} />}
     {selected === "permissions" && <AdminPermissions workspace={workspace} onSaved={setFeedback} />}
     {!selected && canReset && <p className="adm-hint">데모 초기화로 이 브라우저의 시연 데이터를 처음 상태로 되돌릴 수 있습니다.</p>}
   </div>;

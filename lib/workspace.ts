@@ -10,7 +10,11 @@ import {
 } from "./workspace-data";
 
 import { activityForAccount, createActivityData, seoulDate, type ActivityData } from "./activity";
-import { seedMessageAttachments, seedWorkLogs } from "./activity-seed";
+import { addSeedNotifications, monthlySeedEvents, seedMessageAttachments, seedWorkLogs } from "./activity-seed";
+import {
+  addNotice, changeNotice, changedShortcut, emptyShortcuts, publicShortcuts,
+  type CreateNoticeInput, type UpdateNoticeInput, type NotificationTarget, type ShortcutKind,
+} from "./communications";
 import { addTask, changeTaskProgress, addWorkLog, changeWorkLog } from "./task-commands";
 import type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput } from "./task-types";
 import {
@@ -30,9 +34,12 @@ export { AVATARS };
 export type { CatalogEntry, Employee, WorkspaceSnapshot };
 export type { AttachmentMeta, CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
 export type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput, WorkLog } from "./task-types";
+export type {
+  CreateNoticeInput, UpdateNoticeInput, VisibleNotification, NotificationTarget, ShortcutKind, ShortcutSetting, ShortcutSettings,
+} from "./communications";
 
 const DATABASE = "work-os-demo";
-const DATABASE_VERSION = 4;
+const DATABASE_VERSION = 5;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
@@ -57,7 +64,7 @@ function migrateConfiguration(previous: Omit<Configuration, "schemaVersion" | "s
     ...previous, schemaVersion: 2, seedVersion: 2,
     roles: previous.roles.map(({ id, name, permissions }) => ({
       id, name, grants: PERMISSIONS
-        .filter(rule => permissions.includes(rule.id) || (id === "admin" && rule.id !== "notice.publish" && rule.id !== "workspace.reset"))
+        .filter(rule => permissions.includes(rule.id) || (id === "admin" && rule.id !== "notice.publish" && rule.id !== "workspace.reset" && rule.id !== "shortcuts.manage"))
         .map(rule => ({ permission: rule.id, departmentId: null })),
     })),
   };
@@ -77,26 +84,46 @@ function storageError(cause: unknown): Error {
   return new Error("데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.");
 }
 
-function putInitialActivity(tx: IDBTransaction, seededAt: string) {
-  tx.objectStore("activity").put({ id: "workspace", value: createActivityData(seededAt) });
+function putInitialActivity(tx: IDBTransaction, seededAt: string, staff: StoredEmployee[]) {
+  const activity = createActivityData(seededAt);
+  addSeedNotifications(activity, staff);
+  tx.objectStore("activity").put({ id: "workspace", value: activity });
   const store = tx.objectStore(BLOBS);
   for (const { meta, blob } of seedMessageAttachments()) store.put({ id: meta.id, blob });
 }
 
-function migrateWorkLogs(tx: IDBTransaction) {
+function migrateShortcuts(configuration: Configuration): Configuration {
+  const previousAdmin: readonly PermissionKey[] = [
+    "employees.manage", "departments.manage", "titles.manage", "roles.assign", "permissions.manage", "workspace.reset",
+  ];
+  const roles = configuration.roles.map(role => {
+    const global = new Set(role.grants.filter(grant => grant.departmentId === null).map(grant => grant.permission));
+    if (role.id !== "admin" || role.grants.some(grant => grant.permission === "shortcuts.manage") ||
+      !previousAdmin.every(key => global.has(key))) return role;
+    return { ...role, grants: [...role.grants, { permission: "shortcuts.manage" as const, departmentId: null }] };
+  });
+  return { ...configuration, roles, shortcuts: configuration.shortcuts ?? emptyShortcuts() };
+}
+
+function migrateStoredActivity(tx: IDBTransaction) {
   const store = tx.objectStore("activity");
   const config = tx.objectStore("configuration").get("workspace");
-  const employeeIds = tx.objectStore("employees").getAllKeys();
+  const employees = tx.objectStore("employees").getAll() as IDBRequest<StoredEmployee[]>;
   const previous = store.get("workspace");
   previous.onsuccess = () => {
     try {
       const data: ActivityData = previous.result.value;
+      const demoDate = seoulDate(new Date(config.result.seededAt));
       if (data.workLogs === undefined) {
-        const demoDate = seoulDate(new Date(config.result.seededAt));
-        const ids = new Set(employeeIds.result);
+        const ids = new Set(employees.result.map(person => person.id));
         data.workLogs = seedWorkLogs(demoDate).filter(log => ids.has(log.authorId));
       }
-      data.taskNotifications ??= [];
+      if (data.events.some(item => item.id === "event-company-demo")) {
+        const existing = new Set(data.events.map(item => item.id));
+        data.events.push(...monthlySeedEvents(demoDate).filter(item => !existing.has(item.id)));
+      }
+      addSeedNotifications(data, employees.result);
+      tx.objectStore("configuration").put(migrateShortcuts(config.result));
       store.put({ id: "workspace", value: data });
     } catch {
       tx.abort();
@@ -128,7 +155,7 @@ function openDatabase(): Promise<IDBDatabase> {
       if (event.oldVersion < 3) db.createObjectStore(BLOBS, { keyPath: "id" });
       // v2/v3의 메시지, 업무, 첨부 Blob과 세션은 보존하고 누락된 일지 데이터만 보강한다.
       if (event.oldVersion >= 2) {
-        migrateWorkLogs(tx);
+        migrateStoredActivity(tx);
         return;
       }
       db.createObjectStore("activity", { keyPath: "id" });
@@ -138,7 +165,7 @@ function openDatabase(): Promise<IDBDatabase> {
         const seed = createDemoData();
         config.add(seed.configuration);
         for (const employee of seed.employees) employees.add(employee);
-        putInitialActivity(tx, seed.configuration.seededAt);
+        putInitialActivity(tx, seed.configuration.seededAt, seed.employees);
         return;
       }
       // v1의 가상 세션 세대, 직원·프로필 및 조직 ID를 유지한 상태에서 권한과 활동을 추가한다.
@@ -147,10 +174,10 @@ function openDatabase(): Promise<IDBDatabase> {
       const employees = tx.objectStore("employees").getAll();
       employees.onsuccess = () => {
         try {
-          const next = migrateConfiguration(read.result);
+          const next = migrateShortcuts(migrateConfiguration(read.result));
           validateData(next, employees.result);
           config.put(next);
-          putInitialActivity(tx, next.seededAt);
+          putInitialActivity(tx, next.seededAt, employees.result);
         } catch {
           tx.abort();
         }
@@ -323,6 +350,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
       positions: canViewTitles ? positions : [],
       roleGrants: capabilities.includes("permissions.manage") ? Object.fromEntries(roles.map(role => [role.id, role.grants])) : {},
       activity: activityForAccount(data.activity, actor, employees, departments),
+      shortcuts: publicShortcuts(data.configuration, actor),
       employees,
       current: employees.find(person => person.id === actor?.id) ?? null,
       departments,
@@ -373,7 +401,7 @@ export async function resetDemo(actorId: string): Promise<WorkspaceSnapshot> {
     for (const person of seed.employees) employees.add(person);
     tx.objectStore("configuration").put(seed.configuration);
     tx.objectStore(BLOBS).clear();
-    putInitialActivity(tx, seed.configuration.seededAt);
+    putInitialActivity(tx, seed.configuration.seededAt, seed.employees);
     return data.configuration.generation;
   });
   if (session()?.generation === formerGeneration) setSession(null);
@@ -429,10 +457,10 @@ function activityContext(data: WorkspaceData, actorId: string): MessengerContext
 }
 
 async function changeActivity<T>(
-  actorId: string, apply: (context: MessengerContext, blobStore: IDBObjectStore) => T,
+  actorId: string, apply: (context: MessengerContext, blobStore: IDBObjectStore, configuration: Configuration) => T,
 ): Promise<T> {
   const result = await withWorkspace("readwrite", (data, tx) => {
-    const value = apply(activityContext(data, actorId), tx.objectStore(BLOBS));
+    const value = apply(activityContext(data, actorId), tx.objectStore(BLOBS), data.configuration);
     // 이미 읽은 메시지를 표시할 때 구독과 읽음 저장이 서로를 반복 호출하지 않게 한다.
     if (value !== false) tx.objectStore("activity").put({ id: "workspace", value: data.activity });
     return value;
@@ -496,4 +524,40 @@ export function createWorkLog(actorId: string, input: CreateWorkLogInput): Promi
 
 export function updateWorkLog(actorId: string, logId: string, input: EditWorkLogInput): Promise<void> {
   return changeActivity(actorId, context => changeWorkLog(context, logId, input));
+}
+
+export function createNotice(actorId: string, input: CreateNoticeInput): Promise<string> {
+  return changeActivity(actorId, (context, _blobs, configuration) =>
+    addNotice(context.activity, context.actor, configuration, input));
+}
+
+export function updateNotice(actorId: string, id: string, input: UpdateNoticeInput): Promise<void> {
+  return changeActivity(actorId, (context, _blobs, configuration) =>
+    changeNotice(context.activity, context.actor, configuration, id, input));
+}
+
+export function saveShortcut(actorId: string, kind: ShortcutKind, url: string, expectedUpdatedAt: string | null) {
+  return changeWorkspace(actorId, (data, actor, tx) => {
+    tx.objectStore("configuration").put(changedShortcut(data.configuration, actor, kind, url, expectedUpdatedAt));
+  });
+}
+
+export async function openNotification(actorId: string, id: string): Promise<NotificationTarget> {
+  const { target, changed } = await withWorkspace("readwrite", (data, tx) => {
+    const actor = requireActor(data, actorId);
+    const view = activityForAccount(data.activity, actor, data.employees, data.configuration.departments);
+    const item = view.notifications.find(n => n.id === id);
+    if (!item) throw new Error("현재 계정으로 이 알림을 열 수 없습니다.");
+    const rows = item.kind === "message" ? data.activity.messageNotifications : data.activity.taskNotifications;
+    const row = rows?.find(n => n.recipientId === actorId && n.id === id);
+    if (!row) throw new Error("현재 계정으로 이 알림을 열 수 없습니다.");
+    const changed = row.checkedAt === null;
+    if (changed) {
+      row.checkedAt = new Date().toISOString();
+      tx.objectStore("activity").put({ id: "workspace", value: data.activity });
+    }
+    return { target: item.target, changed };
+  });
+  if (changed) publishChange();
+  return target;
 }

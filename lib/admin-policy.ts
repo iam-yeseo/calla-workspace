@@ -7,6 +7,7 @@ export const PERMISSIONS = [
   { id: "roles.assign", name: "역할 배정" },
   { id: "permissions.manage", name: "역할별 접근 권한 관리" },
   { id: "workspace.reset", name: "데모 초기화" },
+  { id: "shortcuts.manage", name: "외부 바로가기 관리" },
   { id: "notice.publish", name: "공지 게시" },
 ] as const;
 
@@ -34,7 +35,7 @@ export interface EmployeeInput {
 }
 
 export const GLOBAL_ONLY: ReadonlySet<PermissionKey> = new Set([
-  "titles.manage", "permissions.manage", "workspace.reset",
+  "titles.manage", "permissions.manage", "workspace.reset", "shortcuts.manage",
 ]);
 
 const recoveryPermissions: PermissionKey[] = [

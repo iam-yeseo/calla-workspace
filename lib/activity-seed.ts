@@ -1,6 +1,66 @@
 import type { ActivityData, TaskPriority, TaskStatus } from "./activity";
 import type { AttachmentMeta } from "./messenger-types";
 import type { WorkLog } from "./task-types";
+import { canReadConversation, type PolicyActor } from "./permissions";
+
+// 이전 단계에 이미 있던 데모 항목만 대상으로 삼는다. 사용자가 만든 대화에 과거 알림을 생성하지 않는다.
+const seedMessageRecipients = [
+  ["msg-dm-spec-reply", "emp-sales"], ["msg-group-demo", "emp-sales"], ["msg-tech-audio", "emp-tech"],
+  ["msg-sales-price", "emp-sales-member-1"], ["msg-management-stock", "emp-admin"],
+  ["msg-rental-spare", "emp-rental-member"], ["msg-install-plan", "emp-install-member"],
+] as const;
+const seedTaskRecipients = [
+  ["task-sales-quote", "emp-sales"], ["task-tech-check", "emp-tech"], ["task-management-docs", "emp-admin"],
+  ["task-rental-kit", "emp-rental-member"], ["task-install-route", "emp-install-member"],
+] as const;
+
+export function addSeedNotifications(data: ActivityData, staff: readonly PolicyActor[]) {
+  const messages = data.messageNotifications ??= [];
+  const tasks = data.taskNotifications ??= [];
+  for (const [messageId, recipientId] of seedMessageRecipients) {
+    if (messages.some(item => item.messageId === messageId && item.recipientId === recipientId)) continue;
+    const recipient = staff.find(person => person.id === recipientId);
+    const message = data.messages.find(item => item.id === messageId);
+    const conversation = message && data.conversations.find(item => item.id === message.conversationId);
+    if (!recipient || !conversation || !message || message.deletedAt || message.authorId === recipient.id ||
+      !canReadConversation(recipient, conversation)) continue;
+    messages.push({ id: `seed-n-${recipientId}-${messageId}`, recipientId, messageId,
+      conversationId: message.conversationId, createdAt: message.createdAt, checkedAt: null });
+  }
+  for (const [taskId, recipientId] of seedTaskRecipients) {
+    if (tasks.some(item => item.taskId === taskId && item.recipientId === recipientId)) continue;
+    const task = data.tasks.find(item => item.id === taskId);
+    if (!task || task.assigneeId !== recipientId || task.requesterId === recipientId ||
+      !staff.some(person => person.id === recipientId && person.active)) continue;
+    tasks.push({ id: `seed-n-${recipientId}-${taskId}`, recipientId, taskId,
+      createdAt: task.createdAt, checkedAt: null });
+  }
+}
+
+export function monthlySeedEvents(seoulDay: string): ActivityData["events"] {
+  const [year, month, date] = seoulDay.split("-").map(Number);
+  const day = (monthOffset: number, number: number) => new Date(Date.UTC(year, month - 1 + monthOffset, number)).toISOString().slice(0, 10);
+  const at = (ymd: string, time: string) => new Date(`${ymd}T${time}:00+09:00`).toISOString();
+  const last = day(1, 0) === seoulDay ? 2 : 1;
+  const lastDay = day(last, 0), firstDay = day(last, 1), previous = day(-1, 15);
+  const events: ActivityData["events"] = [
+    { id: "event-month-end-inspection", title: "월말 송출 장비 점검", description: "입출력과 예비 회선을 차례로 확인합니다.",
+      location: "송출실", scope: "company", startAt: at(lastDay, "20:00"), endAt: at(firstDay, "02:00") },
+    { id: "event-previous-training", title: "현장 장비 인수인계 교육", description: "반출표 작성과 구성품 확인 순서를 익힙니다.",
+      location: "교육실", scope: "company", startAt: at(previous, "10:00"), endAt: at(previous, "11:00") },
+  ];
+  const departmentEvents = [
+    [6, "sales", "납품 사양 비교", "영업 미팅룸"],
+    [14, "rental", "무선 장비 출고 실사", "렌탈 출고장"],
+    [22, "installation", "랙 설치 도면 대조", "송출실 현장"],
+  ] as const;
+  for (const [number, departmentId, title, location] of departmentEvents) {
+    const scheduled = day(0, date === number ? number + 1 : number);
+    events.push({ id: "event-monthly-" + departmentId, scope: "department", departmentId, title, location,
+      description: "담당자와 현장 준비 상태를 확인합니다.", startAt: at(scheduled, "14:00"), endAt: at(scheduled, "15:00") });
+  }
+  return events;
+}
 
 export function seedWorkLogs(seoulDay: string): WorkLog[] {
   const midnight = Date.parse(`${seoulDay}T00:00:00Z`);
@@ -273,5 +333,6 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
       authorId: "emp-tech-lead", createdAt: minutesAgo(2980),
       body: "기술영업팀이 1층 쇼룸에서 신규 콘솔을 소개합니다. 전사 캘린더에서 시연 시간을 확인할 수 있습니다." },
   ];
+  events.push(...monthlySeedEvents(seoulDay));
   return { tasks, conversations, messages, events, notices, workLogs: seedWorkLogs(seoulDay), taskNotifications: [] };
 }

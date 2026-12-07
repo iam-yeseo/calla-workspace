@@ -89,6 +89,16 @@ async function lifecycle(page) {
   await main.getByRole('heading', { name: title }).waitFor();
   assert.equal(new URL(page.url()).hash.split('?')[0], task.path);
   await switchTo(page, '한서윤', '김도현');
+  const bell = page.getByRole('banner').getByRole('link', { name: /^알림 센터, 미확인/ });
+  await bell.click();
+  const notification = main.getByRole('button', { name: new RegExp(title) });
+  await notification.getByText('미확인', { exact: true }).waitFor();
+  assert.match(await notification.innerText(), /업무 요청/);
+  await notification.click();
+  await panel.getByText(task.id, { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash.split('?')[0], task.path);
+  await bell.click();
+  await notification.getByText('확인함', { exact: true }).waitFor();
   await page.getByRole('navigation', { name: '메인 메뉴' }).getByRole('link', { name: '업무', exact: true }).click();
   await taskList(page).getByRole('link').filter({ hasText: title }).click();
   const state = page.getByRole('combobox', { name: '업무 상태', exact: true });
@@ -255,7 +265,7 @@ async function journals(page) {
 
 const desktop = { viewport: { width: 1440, height: 900 } };
 const scenarios = [
-  ['시나리오 A · DM에서 요청, 담당자 진행·완료, 요청자의 필터와 결과 확인', desktop, lifecycle],
+  ['시나리오 A · DM에서 요청, 담당자 알림·진행·완료, 요청자의 필터와 결과 확인', desktop, lifecycle],
   ['3자 권한 · DM·첨부·검색과 업무 양방향 접근 분리, 출처 삭제 후 업무 보존', desktop, separatedAccess],
   ['모바일 프로필에서 업무 요청, 배정과 지연 표시, 담당자의 상태 변경', devices['Pixel 7'], mobileProfileRequest],
   ['모바일 일지 작성·수정·이전 조회와 관리자 직접 조회·편집 차단', devices['Pixel 7'], journals],

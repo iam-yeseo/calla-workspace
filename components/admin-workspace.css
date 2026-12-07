@@ -95,8 +95,8 @@
 @media (max-width:767px) {
   .adm-heading { margin-bottom: 12px; }
   .adm-shell, .adm-section { min-width: 0; }
-  .adm-tabs { gap: 0; align-items: stretch; }
-  .adm-tabs button { flex: 1; justify-content: center; min-width: 0; min-height: 44px; padding: 8px 2px; white-space: nowrap; font-size: 13px; }
+  .adm-tabs { flex-wrap: wrap; gap: 0; align-items: stretch; }
+  .adm-tabs button { justify-content: center; min-height: 44px; padding: 8px; white-space: nowrap; font-size: 13px; }
   .adm-tabs button svg { display: none; }
   .adm-section { margin-top: 21px; }
   .adm-workspace .adm-primary, .adm-workspace .adm-secondary, .adm-workspace .adm-icon, .adm-fields input, .adm-fields select,
@@ -112,4 +112,21 @@
   .adm-dept-choices { gap: 0 10px; margin-top: 4px; }
   .adm-fields { gap: 12px; }
   .adm-form { padding: 18px; }
+}
+
+.ext-settings { max-width: 680px; }
+.adm-workspace .ext-settings h2 { margin-bottom: 5px; }
+.ext-hint, .ext-saved, .ext-conflict { color: var(--muted); font-size: 13px; }
+.ext-hint { margin-bottom: 18px; line-height: 1.55; }
+.ext-form { padding-block: 17px; border-top: 1px solid var(--border); }
+.ext-form label { display: block; font-weight: 620; margin-bottom: 6px; }
+.ext-field { display: flex; align-items: stretch; gap: 8px; }
+.ext-field input { min-width: 0; flex: 1; border: 1px solid var(--border); border-radius: 7px; min-height: 44px; padding: 8px 11px; color: var(--text); background: var(--background); font: inherit; }
+.ext-field input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ext-field .adm-primary { min-height: 44px; min-width: 60px; }
+.ext-field .adm-primary:disabled { cursor: default; opacity: .55; }
+.ext-saved, .ext-conflict { margin-top: 8px; }
+.ext-conflict button { margin-top: 5px; }
+@media(max-width:767px) {
+  .ext-field input { font-size: 16px; }
 }
