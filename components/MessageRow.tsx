@@ -1,0 +1,230 @@
+"use client";
+
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { CheckCheck, ClipboardCheck, FileText, ImageOff, Link2, ListTree, MessageSquare, MoreHorizontal, PencilLine, Reply, SmilePlus, Trash2 } from "lucide-react";
+import type { VisibleMessage } from "../lib/activity";
+import { isPreviewableImage, REACTION_EMOJIS, type AttachmentMeta } from "../lib/messenger-types";
+import type { Employee, WorkspaceSnapshot } from "../lib/workspace";
+import { Dialog } from "./Dialog";
+import { attachmentDescription } from "./attachment-format";
+import "./message-controls.css";
+
+interface RowProps {
+  workspace: WorkspaceSnapshot;
+  message: VisibleMessage;
+  replyCount?: number;
+  linkedTasks?: { id: string; title: string }[];
+  replyTo?: VisibleMessage;
+  highlighted?: boolean;
+  inThread?: boolean;
+  onReply: () => void;
+  onThread: () => void;
+  onTask: () => void;
+  onEdit: () => void;
+  onDelete: () => Promise<unknown>;
+  onReact: (emoji: string) => Promise<unknown>;
+  onAttachment: (id: string) => Promise<Blob>;
+  onOpenTask: (id: string) => void;
+}
+
+const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" });
+const emojiLabels: Record<string, string> = {
+  "👍": "좋아요", "❤️": "하트", "✅": "확인", "🎉": "축하", "👀": "살펴볼게요", "🙏": "감사해요",
+};
+
+function messageText(message: VisibleMessage, employees: Employee[]) {
+  const names = new Set(employees.filter(person => message.mentionIds.includes(person.id)).map(person => person.name));
+  if (names.size === 0) return message.body;
+  const runs: ReactNode[] = [];
+  let last = 0;
+  for (const match of message.body.matchAll(/@([\p{L}\p{M}\p{N}_-]+)/gu)) {
+    if (!names.has(match[1])) continue;
+    runs.push(message.body.slice(last, match.index));
+    runs.push(<span className="mr-mention" key={match.index}>{match[0]}</span>);
+    last = match.index + match[0].length;
+  }
+  runs.push(message.body.slice(last));
+  return runs;
+}
+
+function Attachment({ item, actorId, messageId, load }: {
+  item: AttachmentMeta; actorId: string; messageId: string; load: (id: string) => Promise<Blob>;
+}) {
+  const [url, setUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const read = useRef(load);
+  useEffect(() => { read.current = load; }, [load]);
+  const preview = isPreviewableImage(item.type);
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    setUrl(""); setFailed(false);
+    if (!preview) return;
+    void read.current(item.id).then(blob => {
+      if (!active) return;
+      if (!isPreviewableImage(blob.type)) { setFailed(true); return; }
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [actorId, messageId, item.id, preview, attempt]);
+
+  return <div className={preview ? "mr-attachment mr-attachment-image" : "mr-attachment"}>
+    {preview && (failed
+      ? <div className="mr-image-state"><ImageOff size={18} /><span>이미지를 표시할 수 없습니다.</span>
+        <button type="button" onClick={() => setAttempt(attempt + 1)}>다시 시도</button></div>
+      : url ? <img src={url} alt={item.name + " 미리보기"} onError={() => setFailed(true)} />
+        : <div className="mr-image-state" role="status">이미지 불러오는 중…</div>)}
+    <div className="mr-file-info"><FileText size={16} /><div><span>{item.name}</span><small>{attachmentDescription(item.name, item.type, item.size)}</small></div></div>
+  </div>;
+}
+
+export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [], replyTo, highlighted = false, inThread = false,
+  onReply, onThread, onEdit, onTask, onDelete, onReact, onAttachment, onOpenTask }: RowProps) {
+  const [menu, setMenu] = useState<"actions" | "emoji" | null>(null);
+  const [placement, setPlacement] = useState({ left: 0, top: 0, maxHeight: 280 });
+  const [deleting, setDeleting] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const button = useRef<HTMLButtonElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const busy = useRef(false);
+  const menuId = useId();
+  const current = workspace.current;
+  const author = workspace.employees.find(person => person.id === message.authorId);
+  const own = current?.id === message.authorId;
+  const deleted = Boolean(message.deletedAt);
+  const readerIds = new Set(message.readBy.filter(id => id !== message.authorId));
+  const reactionCounts = new Map<string, number>();
+  for (const reaction of message.reactions) reactionCounts.set(reaction.emoji, (reactionCounts.get(reaction.emoji) ?? 0) + 1);
+  const selected = (emoji: string) => message.reactions.some(item => item.emoji === emoji && item.employeeId === current?.id);
+
+  function openMenu(next: "actions" | "emoji") {
+    setError(""); setMenu(next);
+  }
+  function closeMenu() {
+    setMenu(null); button.current?.focus({ preventScroll: true });
+  }
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const viewport = window.visualViewport;
+    const place = () => {
+      const trigger = button.current?.getBoundingClientRect();
+      const element = popup.current;
+      if (!trigger || !element) return;
+      const start = (viewport?.offsetTop ?? 0) + 6;
+      const end = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 6;
+      const maxHeight = Math.max(1, end - start);
+      const height = Math.min(element.scrollHeight + 2, maxHeight);
+      const preferred = trigger.bottom + height + 2 <= end ? trigger.bottom + 2 : trigger.top - height - 2;
+      const top = Math.max(start, Math.min(end - height, preferred));
+      const leftEdge = (viewport?.offsetLeft ?? 0) + 4;
+      const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 4;
+      const left = Math.max(leftEdge, Math.min(trigger.right, rightEdge) - element.offsetWidth);
+      setPlacement(previous => previous.left === left && previous.top === top && previous.maxHeight === maxHeight
+        ? previous : { left, top, maxHeight });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+    };
+  }, [menu]);
+  useEffect(() => {
+    if (!menu) return;
+    const container = anchor.current;
+    container?.querySelector<HTMLButtonElement>(".mr-options button:not(:disabled)")?.focus({ preventScroll: true });
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !container?.contains(event.target)) setMenu(null);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menu]);
+  function act(callback: () => void) { closeMenu(); callback(); }
+  async function react(emoji: string) {
+    if (busy.current) return;
+    if (menu) closeMenu();
+    busy.current = true; setPending(true); setError("");
+    try { await onReact(emoji); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "반응을 저장하지 못했습니다."); }
+    finally { setPending(false); busy.current = false; }
+  }
+  async function remove() {
+    if (busy.current) return;
+    busy.current = true; setPending(true); setError("");
+    try { await onDelete(); setDeleting(false); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "메시지를 삭제하지 못했습니다."); }
+    finally { busy.current = false; setPending(false); }
+  }
+
+  if (!current) return null;
+  return <article className="mr-row" aria-label={deleted ? "삭제된 메시지" : (author?.name ?? "직원") + " 메시지"} data-message-id={message.id}
+    data-highlighted={highlighted || undefined} onContextMenu={event => {
+      if (deleted || (event.target instanceof HTMLElement && event.target.closest("button,input,textarea,dialog"))) return;
+      event.preventDefault(); openMenu("actions");
+    }}>
+    <span className="ws-avatar mr-avatar" data-color={author?.avatar} aria-hidden="true">{author?.name.slice(0, 1) ?? "직"}</span>
+    <div className="mr-main">
+      <div className="mr-byline"><strong>{author?.name ?? "직원"}</strong><time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>
+        {!deleted && message.editedAt && <small>수정됨</small>}</div>
+      {deleted ? <p className="mr-deleted">삭제된 메시지</p> : <>
+        {replyTo && <div className="mr-quote"><Reply size={13} /><span>{replyTo.deletedAt ? "삭제된 메시지" : replyTo.body || "첨부 메시지"}</span></div>}
+        {message.body && <p className="mr-body">{messageText(message, workspace.employees)}</p>}
+        {message.attachments.length > 0 && <div className="mr-attachments">{message.attachments.map(item =>
+          <Attachment key={item.id} item={item} actorId={current.id} messageId={message.id} load={onAttachment} />)}</div>}
+        {reactionCounts.size > 0 && <div className="mr-reactions">{[...reactionCounts].map(([emoji, count]) =>
+          <button type="button" key={emoji} aria-label={emoji + " 반응 " + count + "명 · " + (emojiLabels[emoji] ?? emoji)} aria-pressed={selected(emoji)}
+            disabled={pending} onClick={() => void react(emoji)}><span aria-hidden="true">{emoji}</span>{count}</button>)}</div>}
+        {linkedTasks.length > 0 && <div className="mr-tasks">{linkedTasks.map(task =>
+          <button type="button" key={task.id} onClick={() => onOpenTask(task.id)}><Link2 size={13} /><span>업무 · {task.title}</span></button>)}</div>}
+      </>}
+      {((replyCount > 0 && !inThread) || (own && !deleted)) && <div className="mr-foot">
+        {replyCount > 0 && !inThread && <button className="mr-thread-link" type="button" onClick={onThread}><MessageSquare size={13} />답글 {replyCount}개</button>}
+        {own && !deleted && <span className="mr-read" title={workspace.employees.filter(person => readerIds.has(person.id)).map(person => person.name).join(", ")}>
+          <CheckCheck size={13} />읽음 {readerIds.size}명</span>}
+      </div>}
+      {!deleting && error && <p role="alert" className="mc-error">{error}</p>}
+    </div>
+    {!deleted && <div className="mr-actions" ref={anchor} onKeyDown={event => {
+      if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu(); }
+      if (menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        const items = Array.from(anchor.current?.querySelectorAll<HTMLButtonElement>(".mr-options button:not(:disabled)") ?? []);
+        if (!items.length) return;
+        const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+        event.preventDefault();
+        items[(activeIndex + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+      }
+    }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
+      <button type="button" className="mr-more" aria-label="메시지 메뉴" title="메시지 메뉴" aria-expanded={Boolean(menu)} aria-controls={menu ? menuId : undefined} ref={button}
+        onClick={() => menu ? setMenu(null) : openMenu("actions")}><MoreHorizontal size={18} /></button>
+      {menu && <div ref={popup} className={"mr-options" + (menu === "emoji" ? " mr-emoji-options" : "")} style={placement} id={menuId}
+        role="group" aria-label={menu === "emoji" ? "이모지 선택" : "메시지 동작"}>
+        {menu === "actions" ? <>
+          <button type="button" onClick={() => act(onReply)}><Reply />답장</button>
+          {!inThread && <button type="button" onClick={() => act(onThread)}><ListTree />스레드 열기</button>}
+          <button type="button" onClick={() => openMenu("emoji")}><SmilePlus />이모지 반응</button>
+          <button type="button" onClick={() => act(onTask)}><ClipboardCheck />업무 생성</button>
+          {own && <><button type="button" onClick={() => act(onEdit)}><PencilLine />수정</button>
+            <button type="button" className="mr-danger" onClick={() => { closeMenu(); setDeleting(true); setError(""); }}><Trash2 />삭제</button></>}
+        </> : REACTION_EMOJIS.map(emoji => <button type="button" key={emoji} disabled={pending} aria-label={"반응 " + emoji + " · " + (emojiLabels[emoji] ?? emoji)}
+          aria-pressed={selected(emoji)} title={emojiLabels[emoji]} onClick={() => void react(emoji)}>{emoji}</button>)}
+      </div>}
+    </div>}
+    {deleting && own && !deleted && <Dialog title="메시지 삭제" onClose={() => { if (!pending) { setDeleting(false); setError(""); } }}>
+      <div className="mr-delete-dialog">
+        <p>메시지와 첨부파일을 삭제할까요? 삭제한 내용은 복구할 수 없습니다.</p>
+        {error && <p role="alert" className="mc-error">{error}</p>}
+        <div><button type="button" disabled={pending} onClick={() => { setDeleting(false); setError(""); }}>취소</button>
+          <button type="button" className="mr-confirm-delete" disabled={pending} onClick={() => void remove()}>{pending ? "삭제 중…" : "삭제"}</button></div>
+      </div>
+    </Dialog>}
+  </article>;
+}

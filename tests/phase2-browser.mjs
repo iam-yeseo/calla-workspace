@@ -29,6 +29,10 @@ async function denied(page, hash, privateText) {
   if (privateText) assert.equal(await page.getByText(privateText, { exact: true }).count(), 0);
 }
 
+async function expectMessage(page, id, body) {
+  await page.locator(`article[data-message-id="${id}"]:visible`).getByText(body, { exact: true }).waitFor();
+}
+
 async function transfer(page) {
   await page.goto(target);
   await selectAccount(page, '한서윤');
@@ -37,7 +41,7 @@ async function transfer(page) {
   await main.getByRole('link', { name: '진행 중인 업무 2건' }).waitFor();
   await main.getByRole('link', { name: '읽지 않은 메시지 4개' }).waitFor();
   await go(page, oldChannel);
-  await main.getByText(historicalSales, { exact: true }).waitFor();
+  await expectMessage(page, 'msg-sales-history', historicalSales);
   await denied(page, newChannel, historicalRental);
   await go(page, retainedTask);
   await main.getByRole('heading', { name: taskTitle }).waitFor();
@@ -61,10 +65,14 @@ async function transfer(page) {
   await go(page, '#messenger');
   assert.equal(await main.locator('a[href="#messenger/channel-sales"]').count(), 0);
   await main.locator('a[href="#messenger/channel-rental"]').click();
-  await main.getByText(historicalRental, { exact: true }).waitFor();
+  await expectMessage(page, 'msg-rental-history', historicalRental);
+  await main.locator('a[href="#messenger/channel-rental"] [aria-label="읽지 않은 메시지 3개"]').waitFor({state:'hidden'});
   await go(page, newChannel);
   await page.reload();
-  await main.getByText(historicalRental, { exact: true }).waitFor();
+  await expectMessage(page, 'msg-rental-history', historicalRental);
+  await go(page, '#home');
+  // 렌탈팀의 실제로 표시된 메시지가 읽히면 전입 직후의 5개에서 줄어든다.
+  await main.getByRole('link', { name: /^읽지 않은 메시지 [0-4]개$/ }).waitFor();
   await denied(page, oldChannel, historicalSales);
   await nav.getByRole('link', { name: '조직' }).click();
   await main.getByRole('link', { name: '렌탈팀 직원 목록' }).click();
@@ -78,7 +86,7 @@ async function transfer(page) {
   await main.getByRole('definition').filter({ hasText: /^영업팀$/ }).waitFor();
   assert.equal(await main.getByRole('link', { name: /원본 메시지/ }).count(), 0);
   await go(page, salesDm);
-  await main.getByText(privateMessage, { exact: true }).waitFor();
+  await expectMessage(page, 'msg-dm-spec', privateMessage);
 }
 
 async function saveDialog(page, name, fill) {
@@ -148,7 +156,7 @@ async function mobileOrganization(page) {
   await main.getByRole('link', { name: '김도현 프로필 보기' }).tap();
   await main.getByRole('link', { name: '1:1 대화 보기' }).tap();
   await main.locator('a[href="#messenger/dm-sales-tech"]').tap();
-  await main.getByText(privateMessage, { exact: true }).waitFor();
+  await expectMessage(page, 'msg-dm-spec', privateMessage);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await nav.getByRole('link', { name: '홈', exact: true }).tap();
   await main.getByRole('heading', { name: '오늘의 일정' }).waitFor();

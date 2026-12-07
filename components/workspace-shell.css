@@ -191,3 +191,6 @@
   .ws-welcome { grid-template-columns: minmax(0, 2fr) minmax(70px, .9fr); }
   .ws-phase { font-size: 10px; }
 }
+
+.ws-content.ws-content-messenger { max-width: none; padding: 0; }
+.ws-content-messenger > .ws-denied { margin: 0 clamp(16px, 4vw, 56px); }

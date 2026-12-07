@@ -1,20 +1,19 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, CalendarDays, ChevronRight, CircleDot,
-  ClipboardList, Hash, MapPin, MessageSquare, Pin, ShieldCheck, UsersRound,
+  ClipboardList, MapPin, MessageSquare, Pin, ShieldCheck,
 } from "lucide-react";
 import type { WorkspaceSnapshot } from "../lib/workspace";
 import "./activity-workspace.css";
 
-type Page = "tasks" | "messenger" | "calendar" | "notices";
+type Page = "tasks" | "calendar" | "notices";
 type ActivityProps = { workspace: WorkspaceSnapshot; page: Page; itemId?: string; params: URLSearchParams };
-const titles: Record<Page, string> = { tasks: "업무", messenger: "메신저", calendar: "캘린더", notices: "전사 공지사항" };
+const titles: Record<Page, string> = { tasks: "업무", calendar: "캘린더", notices: "전사 공지사항" };
 const day = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", month:"long", day:"numeric", weekday:"short"});
 const time = new Intl.DateTimeFormat("ko-KR", {timeZone:"Asia/Seoul", hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
 const scopeLabels = { personal:"개인", department:"부서", company:"전사" };
-const kindLabels = { dm:"개인 메시지", group:"그룹 채팅", department:"부서 채널" };
 
 function employeeName(workspace: WorkspaceSnapshot, id: string) {
   return workspace.employees.find(person => person.id === id)?.name ?? "직원";
@@ -88,59 +87,6 @@ function TaskPage({workspace, itemId, params}: Omit<ActivityProps,"page">) {
     </div></section>;
 }
 
-function MessagePage({workspace, itemId, params}: Omit<ActivityProps,"page">) {
-  const {messages, conversations} = workspace.activity;
-  const messageId = params.get("message");
-  const target = useRef<HTMLLIElement>(null);
-  useEffect(() => { if(messageId) target.current?.scrollIntoView({block:"nearest"}); },[messageId,itemId]);
-  if (itemId) {
-    const conversation = conversations.find(item => item.id === itemId);
-    const rows = messages.filter(message => message.conversationId === itemId).reverse();
-    if (!conversation || (messageId && !rows.some(message=>message.id===messageId)))
-      return <Unavailable back="#messenger" label="대화 목록으로" />;
-    return <section className="act"><Back page="messenger"/><h1>{conversation.title}</h1>
-      <p className="act-context">{kindLabels[conversation.kind]}</p>
-      <ol className="act-messages">
-        {rows.map(message=>{
-          const author = workspace.employees.find(person => person.id === message.authorId);
-          return <li key={message.id} ref={message.id===messageId?target:undefined} className={message.id===messageId?"act-highlight":undefined}>
-            <span className="ws-avatar" data-color={author?.avatar} aria-hidden="true">{author?.name.slice(0,1) ?? "·"}</span>
-            <div><div className="act-byline"><strong>{author?.name ?? "직원"}</strong><time dateTime={message.createdAt}>{day.format(new Date(message.createdAt))} {time.format(new Date(message.createdAt))}</time></div>
-            <p className="act-body">{message.body}</p></div></li>;
-        })}
-      </ol>
-      {!rows.length && <Empty>이 대화에 등록된 메시지가 없습니다.</Empty>}
-    </section>;
-  }
-  const employeeId = params.get("employee");
-  const person = employeeId ? workspace.employees.find(employee => employee.id === employeeId) : null;
-  if (employeeId && !person) return <Unavailable back="#messenger" label="대화 목록으로" />;
-  const unreadOnly = params.get("filter") === "unread";
-  const rows = conversations.filter(item => (!person || (item.kind==="dm" && item.peerId===person.id))
-    && (!unreadOnly || messages.some(message=>message.conversationId===item.id && message.unread)));
-  return <section className="act"><h1>메신저</h1>
-    {person ? <p className="act-context">{person.name}님과의 1:1 대화</p> :
-      <nav className="act-tabs" aria-label="대화 목록 선택">
-        <a href="#messenger" aria-current={!unreadOnly?"page":undefined}>전체 대화</a>
-        <a href="#messenger?filter=unread" aria-current={unreadOnly?"page":undefined}>읽지 않은 메시지</a></nav>}
-    {(["department","dm","group"] as const).map(kind=>{
-      const group = rows.filter(item=>item.kind===kind);
-      if(!group.length) return null;
-      const Icon = kind==="department"?Hash:kind==="group"?UsersRound:MessageSquare;
-      return <section className="act-group" key={kind}><h2>{kindLabels[kind]}</h2><div className="act-list">{group.map(item=>{
-        const thread = messages.filter(message=>message.conversationId===item.id);
-        const unread = thread.filter(message=>message.unread).length;
-        return <a className="act-row" key={item.id} href={"#messenger/"+item.id}>
-          <span className="act-icon"><Icon size={19}/></span>
-          <span className="act-row-main"><strong>{item.title}</strong><small>{thread[0]?.body ?? "메시지가 없습니다."}</small></span>
-          {unread>0 && <span aria-label={`읽지 않은 메시지 ${unread}개`} className="act-pill">{unread}</span>}
-          <ChevronRight size={15}/></a>;
-      })}</div></section>;
-    })}
-    {!rows.length && <Empty>{person ? "이 직원과 주고받은 개인 메시지가 없습니다." : "표시할 대화가 없습니다."}</Empty>}
-  </section>;
-}
-
 function EventPage({workspace,itemId}: Omit<ActivityProps,"page"|"params">) {
   const {events} = workspace.activity;
   if (itemId) {
@@ -178,7 +124,6 @@ function NoticePage({workspace,itemId}: Omit<ActivityProps,"page"|"params">) {
 
 export function ActivityWorkspace({page,...props}: ActivityProps) {
   switch(page) {
-    case "messenger": return <MessagePage {...props}/>;
     case "tasks": return <TaskPage {...props}/>;
     case "calendar": return <EventPage {...props}/>;
     case "notices": return <NoticePage {...props}/>;

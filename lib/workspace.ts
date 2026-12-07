@@ -10,6 +10,12 @@ import {
 } from "./workspace-data";
 
 import { activityForAccount, createActivityData, type ActivityData } from "./activity";
+import { seedMessageAttachments } from "./activity-seed";
+import {
+  appendMessage, attachmentMetadata, directConversation, groupConversation, reactToMessage,
+  readMessages, removeMessage, reviseMessage, taskSource, type MessengerContext,
+} from "./messenger-commands";
+import type { CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
 import {
   assertPermission, availableScopes, PERMISSIONS, validateRoleGrants,
   type CatalogKind, type EmployeeInput, type PermissionKey, type RoleGrant,
@@ -20,13 +26,15 @@ export { GLOBAL_ONLY, PERMISSIONS, hasAdminAccess } from "./admin-policy";
 export type { CatalogKind, EmployeeInput, GrantScopes, PermissionKey, RoleGrant } from "./admin-policy";
 export { AVATARS };
 export type { CatalogEntry, Employee, WorkspaceSnapshot };
+export type { AttachmentMeta, CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
 
 const DATABASE = "work-os-demo";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
-const STORES = ["configuration", "employees", "activity"];
+const BLOBS = "attachmentBlobs";
+const STORES = ["configuration", "employees", "activity", BLOBS];
 
 interface WorkspaceData extends DemoData {
   activity: ActivityData;
@@ -66,6 +74,12 @@ function storageError(cause: unknown): Error {
   return new Error("데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.");
 }
 
+function putInitialActivity(tx: IDBTransaction, seededAt: string) {
+  tx.objectStore("activity").put({ id: "workspace", value: createActivityData(seededAt) });
+  const store = tx.objectStore(BLOBS);
+  for (const { meta, blob } of seedMessageAttachments()) store.put({ id: meta.id, blob });
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let request: IDBOpenDBRequest;
@@ -87,14 +101,17 @@ function openDatabase(): Promise<IDBDatabase> {
         return;
       }
       const db = request.result;
-      const activity = db.createObjectStore("activity", { keyPath: "id" });
+      db.createObjectStore(BLOBS, { keyPath: "id" });
+      // v2는 첨부 Blob 저장소만 추가한다. 조회 시 새 선택 필드의 기본값을 제공한다.
+      if (event.oldVersion === 2) return;
+      db.createObjectStore("activity", { keyPath: "id" });
       if (event.oldVersion === 0) {
         const config = db.createObjectStore("configuration", { keyPath: "id" });
         const employees = db.createObjectStore("employees", { keyPath: "id" });
         const seed = createDemoData();
         config.add(seed.configuration);
         for (const employee of seed.employees) employees.add(employee);
-        activity.add({ id: "workspace", value: createActivityData(seed.configuration.seededAt) });
+        putInitialActivity(tx, seed.configuration.seededAt);
         return;
       }
       // v1의 가상 세션 세대, 직원·프로필 및 조직 ID를 유지한 상태에서 권한과 활동을 추가한다.
@@ -106,7 +123,7 @@ function openDatabase(): Promise<IDBDatabase> {
           const next = migrateConfiguration(read.result);
           validateData(next, employees.result);
           config.put(next);
-          activity.add({ id: "workspace", value: createActivityData(next.seededAt) });
+          putInitialActivity(tx, next.seededAt);
         } catch {
           tx.abort();
         }
@@ -328,7 +345,8 @@ export async function resetDemo(actorId: string): Promise<WorkspaceSnapshot> {
     employees.clear();
     for (const person of seed.employees) employees.add(person);
     tx.objectStore("configuration").put(seed.configuration);
-    tx.objectStore("activity").put({ id: "workspace", value: createActivityData(seed.configuration.seededAt) });
+    tx.objectStore(BLOBS).clear();
+    putInitialActivity(tx, seed.configuration.seededAt);
     return data.configuration.generation;
   });
   if (session()?.generation === formerGeneration) setSession(null);
@@ -374,4 +392,65 @@ export function saveRoleGrants(
   return changeWorkspace(actorId, (data, actor, tx) => {
     tx.objectStore("configuration").put(changedGrants(data, actor, roleId, grants, expected));
   });
+}
+
+function messengerContext(data: WorkspaceData, actorId: string): MessengerContext {
+  return {
+    actor: requireActor(data, actorId), activity: data.activity,
+    employees: data.employees, departments: data.configuration.departments,
+  };
+}
+
+async function changeMessenger<T>(
+  actorId: string, apply: (context: MessengerContext, blobStore: IDBObjectStore) => T,
+): Promise<T> {
+  const result = await withWorkspace("readwrite", (data, tx) => {
+    const value = apply(messengerContext(data, actorId), tx.objectStore(BLOBS));
+    // 이미 읽은 메시지를 표시할 때 구독과 읽음 저장이 서로를 반복 호출하지 않게 한다.
+    if (value !== false) tx.objectStore("activity").put({ id: "workspace", value: data.activity });
+    return value;
+  });
+  if (result !== false) publishChange();
+  return result;
+}
+
+export function ensureDirectConversation(actorId: string, peerId: string): Promise<string> {
+  return changeMessenger(actorId, context => directConversation(context, peerId));
+}
+
+export function createGroupConversation(actorId: string, input: CreateGroupInput): Promise<string> {
+  return changeMessenger(actorId, context => groupConversation(context, input));
+}
+
+export function sendMessage(actorId: string, input: SendMessageInput): Promise<string> {
+  return changeMessenger(actorId, (context, blobs) => appendMessage(context, input, blobs));
+}
+
+export async function markMessagesRead(actorId: string, conversationId: string, ids: readonly string[]): Promise<void> {
+  await changeMessenger(actorId, context => readMessages(context, conversationId, ids));
+}
+
+export function editMessage(actorId: string, messageId: string, input: EditMessageInput): Promise<void> {
+  return changeMessenger(actorId, context => reviseMessage(context, messageId, input));
+}
+
+export function deleteMessage(actorId: string, messageId: string, expectedEditedAt?: string | null): Promise<void> {
+  return changeMessenger(actorId, (context, blobs) => removeMessage(context, messageId, blobs, expectedEditedAt));
+}
+
+export function toggleMessageReaction(actorId: string, messageId: string, emoji: string, selected?: boolean): Promise<void> {
+  return changeMessenger(actorId, context => reactToMessage(context, messageId, emoji, selected));
+}
+
+export function resolveTaskSource(actorId: string, messageId: string) {
+  return withWorkspace("readonly", data => taskSource(messengerContext(data, actorId), messageId));
+}
+
+export async function readAttachment(actorId: string, messageId: string, attachmentId: string): Promise<Blob> {
+  const request = await withWorkspace("readonly", (data, tx) => {
+    const attachment = attachmentMetadata(messengerContext(data, actorId), messageId, attachmentId);
+    return tx.objectStore(BLOBS).get(attachment.id) as IDBRequest<{ id: string; blob: Blob } | undefined>;
+  });
+  if (!(request.result?.blob instanceof Blob)) throw new Error("첨부파일이 이 브라우저에 남아 있지 않습니다.");
+  return request.result.blob;
 }

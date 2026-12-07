@@ -12,6 +12,8 @@ import { hasAdminAccess, type WorkspaceSnapshot } from "../lib/workspace";
 import { Brand } from "./Brand";
 import { AdminWorkspace } from "./AdminWorkspace";
 import { Dashboard } from "./Dashboard";
+import { MessengerWorkspace } from "./MessengerWorkspace";
+import { TaskRequestHandoff } from "./TaskRequestHandoff";
 import { OrganizationWorkspace } from "./OrganizationWorkspace";
 import { ActivityWorkspace, Unavailable } from "./ActivityWorkspace";
 import "./workspace-shell.css";
@@ -50,6 +52,12 @@ function readHash() {
 
 function isPage(value: string): value is PageId {
   return Object.hasOwn(pages, value);
+}
+
+function readRouteSegment(value: string | undefined) {
+  if (value === undefined) return undefined;
+  try { return decodeURIComponent(value); }
+  catch { return null; }
 }
 
 type Person = NonNullable<WorkspaceSnapshot["current"]>;
@@ -187,9 +195,10 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   if (!person?.active) return null;
   const admin = hasAdminAccess(workspace.capabilities);
   const [path, query = ""] = rawPage.split("?");
-  const [moduleName, itemId, extra] = path.split("/");
+  const [moduleName, segment, extra] = path.split("/");
+  const itemId = readRouteSegment(segment);
   const params = new URLSearchParams(query);
-  const page = isPage(moduleName) && extra === undefined && (moduleName !== "admin" || admin) ? moduleName : null;
+  const page = isPage(moduleName) && itemId !== null && extra === undefined && (moduleName !== "admin" || admin) ? moduleName : null;
   const section = page === "directory" || page === "notices" ? "organization" : page;
   const tab = section && mobilePages.includes(section) ? section : "more";
   const title = page ? pages[page].title : "접근 안내";
@@ -218,15 +227,18 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
             <AccountMenu person={person} department={department} {...actions} />
           </div>
         </header>
-        <main id="ws-content" className="ws-content" tabIndex={-1}>
+        <main id="ws-content" className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
           {page === "home" ? <Dashboard workspace={workspace} onProfile={onProfile} />
             : page === "more" ? <More admin={admin} {...actions} />
             : page === "admin" ? <AdminWorkspace workspace={workspace} onReset={onReset} />
             : page === "directory" || page === "organization"
-              ? <OrganizationWorkspace workspace={workspace} page={page} employeeId={itemId}
+              ? <OrganizationWorkspace workspace={workspace} page={page} employeeId={itemId ?? undefined}
                   departmentId={params.get("department") ?? undefined} />
-            : page === "tasks" || page === "messenger" || page === "calendar" || page === "notices"
-              ? <ActivityWorkspace workspace={workspace} page={page} itemId={itemId} params={params} />
+            : page === "messenger" ? <MessengerWorkspace workspace={workspace} itemId={itemId ?? undefined} params={params} />
+            : page === "tasks" && itemId === "new"
+              ? <TaskRequestHandoff workspace={workspace} conversationId={params.get("conversation")} messageId={params.get("message")} />
+            : page === "tasks" || page === "calendar" || page === "notices"
+              ? <ActivityWorkspace workspace={workspace} page={page} itemId={itemId ?? undefined} params={params} />
             : page === "notifications" ? <NotificationPlaceholder />
             : <Unavailable />}
         </main>

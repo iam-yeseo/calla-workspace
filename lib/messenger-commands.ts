@@ -1,0 +1,235 @@
+import type { ActivityData } from "./activity";
+import { newRecordId } from "./admin-policy";
+import {
+  MAX_MESSAGE_LENGTH, REACTION_EMOJIS, validateAttachments,
+  type AttachmentMeta, type CreateGroupInput, type EditMessageInput, type SendMessageInput,
+} from "./messenger-types";
+import { canReadConversation } from "./permissions";
+import type { CatalogEntry, StoredEmployee } from "./workspace-data";
+
+export interface MessengerContext {
+  activity: ActivityData;
+  actor: StoredEmployee;
+  employees: readonly StoredEmployee[];
+  departments: readonly CatalogEntry[];
+}
+
+type Conversation = ActivityData["conversations"][number];
+type Message = ActivityData["messages"][number];
+
+function activeActor(ctx: MessengerContext): StoredEmployee {
+  const actor = ctx.employees.find(person => person.id === ctx.actor.id && person.active);
+  if (!ctx.actor.active || !actor) throw new Error("현재 계정으로 대화를 이용할 수 없습니다.");
+  return actor;
+}
+
+function uniqueIds(value: readonly string[]): string[] {
+  if (!Array.isArray(value) || value.some(id => typeof id !== "string" || !id)) {
+    throw new Error("선택한 항목을 다시 확인해 주세요.");
+  }
+  return [...new Set(value)];
+}
+
+function validRequestId(id: string) {
+  if (typeof id !== "string" || !id.trim() || id.length > 128) throw new Error("요청 정보를 확인하고 다시 시도해 주세요.");
+}
+
+function accessibleConversation(ctx: MessengerContext, id: string): Conversation {
+  const actor = activeActor(ctx);
+  const existing = ctx.activity.conversations.find(item => item.id === id);
+  if (existing && canReadConversation(actor, existing)) return existing;
+  // 관리자가 추가한 새 부서의 빈 채널은 최초 메시지와 함께 저장한다.
+  const dept = ctx.departments.find(item => item.id === actor.departmentId);
+  if (!existing && dept && id === "channel-" + dept.id &&
+      !ctx.activity.conversations.some(channel => channel.kind === "department" && channel.departmentId === dept.id)) {
+    return { id, kind: "department", departmentId: dept.id, title: dept.name };
+  }
+  throw new Error("현재 계정으로 열 수 없습니다.");
+}
+
+function activeMembers(ctx: MessengerContext, channel: Conversation): StoredEmployee[] {
+  return ctx.employees.filter(person => canReadConversation(person, channel));
+}
+
+function accessibleMessage(ctx: MessengerContext, id: string): { message: Message; channel: Conversation } {
+  const message = ctx.activity.messages.find(item => item.id === id);
+  if (!message) throw new Error("현재 계정으로 열 수 없습니다.");
+  const channel = accessibleConversation(ctx, message.conversationId);
+  return { message, channel };
+}
+
+function writableMessage(ctx: MessengerContext, id: string) {
+  const result = accessibleMessage(ctx, id);
+  if (result.message.deletedAt) throw new Error("삭제된 메시지입니다.");
+  return result;
+}
+
+function validateBody(body: string, attachmentCount: number) {
+  if (typeof body !== "string" || (!body.trim() && !attachmentCount)) {
+    throw new Error("메시지를 입력하거나 파일을 첨부해 주세요.");
+  }
+  if (body.length > MAX_MESSAGE_LENGTH) throw new Error("메시지는 10,000자 이내로 입력해 주세요.");
+}
+
+function validateMentions(ctx: MessengerContext, channel: Conversation, body: string, ids: readonly string[]) {
+  const members = activeMembers(ctx, channel);
+  const unique = uniqueIds(ids);
+  for (const id of unique) {
+    const person = members.find(member => member.id === id);
+    if (!person || !body.includes("@" + person.name)) throw new Error("대화에 참여 중인 직원의 멘션을 다시 확인해 주세요.");
+  }
+  return unique;
+}
+
+export function directConversation(ctx: MessengerContext, peerId: string): string {
+  const actor = activeActor(ctx);
+  const peer = ctx.employees.find(person => person.id === peerId && person.active);
+  if (!peer || peer.id === actor.id) throw new Error("대화할 다른 활성 직원을 선택해 주세요.");
+  const existing = ctx.activity.conversations.find(channel => channel.kind === "dm" &&
+    channel.memberIds.length === 2 && channel.memberIds.includes(actor.id) && channel.memberIds.includes(peerId));
+  if (existing) return existing.id;
+  const id = newRecordId("dm");
+  ctx.activity.conversations.push({ id, kind: "dm", title: "", memberIds: [actor.id, peerId] });
+  return id;
+}
+
+export function groupConversation(ctx: MessengerContext, input: CreateGroupInput): string {
+  const actor = activeActor(ctx);
+  validRequestId(input.requestId);
+  const id = "group:" + encodeURIComponent(actor.id) + ":" + encodeURIComponent(input.requestId);
+  const previous = ctx.activity.conversations.find(channel => channel.id === id);
+  if (previous && canReadConversation(actor, previous)) return id;
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  if (!title || title.length > 60) throw new Error("그룹 이름은 1~60자로 입력해 주세요.");
+  const members = uniqueIds([actor.id, ...uniqueIds(input.memberIds)]);
+  if (members.length < 2 || members.some(member => !ctx.employees.some(person => person.id === member && person.active))) {
+    throw new Error("초대할 활성 직원을 한 명 이상 선택해 주세요.");
+  }
+  ctx.activity.conversations.push({ id, kind: "group", title, memberIds: members, requestId: input.requestId });
+  return id;
+}
+
+function replyReferences(ctx: MessengerContext, input: SendMessageInput): Pick<Message, "replyToId" | "threadRootId"> {
+  if (!input.replyToId && !input.threadRootId) return {};
+  const parentId = input.replyToId || input.threadRootId;
+  const parent = ctx.activity.messages.find(item => item.id === parentId && item.conversationId === input.conversationId);
+  if (!parent || parent.deletedAt) throw new Error("답장할 메시지를 이 대화에서 다시 선택해 주세요.");
+  const rootId = parent.threadRootId || parent.id;
+  const root = ctx.activity.messages.find(item => item.id === rootId && item.conversationId === input.conversationId);
+  if (!root || root.threadRootId || input.threadRootId && input.threadRootId !== rootId) {
+    throw new Error("현재 대화의 스레드를 다시 선택해 주세요.");
+  }
+  return { replyToId: parent.id, threadRootId: root.id };
+}
+
+export function appendMessage(ctx: MessengerContext, input: SendMessageInput, blobStore: IDBObjectStore): string {
+  const channel = accessibleConversation(ctx, input.conversationId);
+  validRequestId(input.requestId);
+  const duplicate = ctx.activity.messages.find(message => message.authorId === ctx.actor.id && message.requestId === input.requestId);
+  if (duplicate) {
+    if (duplicate.conversationId !== channel.id) throw new Error("새 메시지로 다시 작성해 주세요.");
+    return duplicate.id;
+  }
+  const files = input.attachments ?? [];
+  validateAttachments(files);
+  validateBody(input.body, files.length);
+  const mentionIds = validateMentions(ctx, channel, input.body, input.mentionIds ?? []);
+  const refs = replyReferences(ctx, input);
+  const recipients = activeMembers(ctx, channel).filter(person => person.id !== ctx.actor.id);
+  if (channel.kind === "dm" && !recipients.length) throw new Error("비활성 직원에게 새 메시지를 보낼 수 없습니다.");
+  const attachments = files.map(({ name, blob }): AttachmentMeta => {
+    const id = newRecordId("attachment");
+    blobStore.add({ id, blob });
+    return { id, name: name.trim(), type: blob.type || "application/octet-stream", size: blob.size };
+  });
+  const id = newRecordId("message");
+  const createdAt = new Date().toISOString();
+  if (!ctx.activity.conversations.some(existing => existing.id === channel.id)) ctx.activity.conversations.push(channel);
+  ctx.activity.messages.push({
+    id, conversationId: channel.id, authorId: ctx.actor.id, body: input.body,
+    createdAt, readBy: [ctx.actor.id], ...refs, mentionIds, attachments, reactions: [], requestId: input.requestId,
+  });
+  ctx.activity.messageNotifications ??= [];
+  for (const recipient of recipients) {
+    ctx.activity.messageNotifications.push({
+      id: newRecordId("notification"), messageId: id, conversationId: channel.id,
+      recipientId: recipient.id, createdAt, checkedAt: null,
+    });
+  }
+  return id;
+}
+
+export function readMessages(ctx: MessengerContext, conversationId: string, messageIds: readonly string[]): boolean {
+  const channel = accessibleConversation(ctx, conversationId);
+  const ids = uniqueIds(messageIds);
+  const rows = new Map(ctx.activity.messages.filter(item => item.conversationId === channel.id).map(item => [item.id, item]));
+  const displayed = ids.map(id => {
+    const message = rows.get(id);
+    if (!message) throw new Error("현재 대화에서 표시된 메시지만 확인할 수 있습니다.");
+    return message;
+  });
+  let changed = false;
+  for (const message of displayed) {
+    if (!message.deletedAt && !message.readBy.includes(ctx.actor.id)) {
+      message.readBy.push(ctx.actor.id);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function checkRevision(message: Message, expected?: string | null) {
+  if (expected !== undefined && (message.editedAt ?? null) !== expected) {
+    throw new Error("다른 창에서 메시지가 수정되었습니다. 최신 내용을 확인해 주세요.");
+  }
+}
+
+export function reviseMessage(ctx: MessengerContext, messageId: string, input: EditMessageInput): void {
+  const { message, channel } = writableMessage(ctx, messageId);
+  if (message.authorId !== ctx.actor.id) throw new Error("자신이 작성한 메시지만 수정할 수 있습니다.");
+  checkRevision(message, input.expectedEditedAt);
+  if (input.expectedBody !== undefined && input.expectedBody !== message.body) {
+    throw new Error("다른 창에서 메시지가 수정되었습니다. 최신 내용을 확인해 주세요.");
+  }
+  validateBody(input.body, message.attachments?.length ?? 0);
+  const ids = validateMentions(ctx, channel, input.body, input.mentionIds ?? []);
+  const lastRevision = Date.parse(message.editedAt ?? message.createdAt);
+  message.editedAt = new Date(Math.max(Date.now(), lastRevision + 1)).toISOString();
+  message.body = input.body;
+  message.mentionIds = ids;
+}
+
+export function removeMessage(ctx: MessengerContext, messageId: string, blobStore: IDBObjectStore, expectedEditedAt?: string | null): void {
+  const { message } = accessibleMessage(ctx, messageId);
+  if (message.authorId !== ctx.actor.id) throw new Error("자신이 작성한 메시지만 삭제할 수 있습니다.");
+  if (message.deletedAt) return;
+  checkRevision(message, expectedEditedAt);
+  for (const attachment of message.attachments ?? []) blobStore.delete(attachment.id);
+  message.deletedAt = new Date().toISOString();
+  message.body = "";
+  message.mentionIds = [];
+  message.attachments = [];
+  message.reactions = [];
+}
+
+export function reactToMessage(ctx: MessengerContext, messageId: string, emoji: string, selected?: boolean): void {
+  const { message } = writableMessage(ctx, messageId);
+  if (!REACTION_EMOJIS.some(value => value === emoji)) throw new Error("목록에서 이모지를 선택해 주세요.");
+  const reactions = message.reactions ?? [];
+  const already = reactions.some(item => item.emoji === emoji && item.employeeId === ctx.actor.id);
+  if ((selected ?? !already) === already) return;
+  message.reactions = already ? reactions.filter(item => item.emoji !== emoji || item.employeeId !== ctx.actor.id) :
+    [...reactions, { emoji, employeeId: ctx.actor.id }];
+}
+
+export function attachmentMetadata(ctx: MessengerContext, messageId: string, attachmentId: string): AttachmentMeta {
+  const { message } = writableMessage(ctx, messageId);
+  const attachment = message.attachments?.find(item => item.id === attachmentId);
+  if (!attachment) throw new Error("이 대화의 첨부파일을 열 수 없습니다.");
+  return attachment;
+}
+
+export function taskSource(ctx: MessengerContext, messageId: string) {
+  const { message } = writableMessage(ctx, messageId);
+  return { messageId: message.id, conversationId: message.conversationId };
+}

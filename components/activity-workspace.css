@@ -31,18 +31,17 @@
 .act-body { line-height:1.75; white-space:pre-line; overflow-wrap:anywhere; }
 .act-detail h2 { margin-bottom:6px; }
 .act-detail .act-info { display:flex; align-items:center; gap:8px; color:var(--muted); margin:8px 0 14px; }
-.act-messages { list-style:none; margin:0; padding:0; border-block:1px solid var(--border); }
-.act-messages li { display:flex; gap:12px; align-items:flex-start; padding:16px 12px; }
-.act-messages li+li { border-top:1px solid var(--border); }
-.act-messages .act-highlight { background:var(--ws-fill); }
-.act-byline { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:3px; }
-.act-byline strong { font-weight:670; }
-.act-byline time { color:var(--muted); font-size:12px; }
+.act-handoff { max-width: 680px; }
+.act-handoff .act-detail { display: grid; justify-items: start; gap: 16px; }
+.act-handoff label { display: grid; gap: 8px; width: 100%; font-weight: 620; }
+.act-handoff :is(input, textarea) { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-weight: 400; }
+.act-handoff textarea { min-height: 94px; resize: vertical; }
+.act-handoff-note { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.act-handoff .act-back { margin: 0; }
 @media(max-width:767px){
   .act h1 { margin-bottom:18px; }
   .act .act-tabs a { min-height:44px; padding:6px 10px; }
   .act .act-row { gap:9px; }
   .act-detail { padding:16px; }
   .act-facts { grid-template-columns:1fr; gap:12px; }
-  .act-messages li { padding:14px 4px; }
 }

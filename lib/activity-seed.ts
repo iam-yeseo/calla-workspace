@@ -1,4 +1,22 @@
 import type { ActivityData, TaskPriority, TaskStatus } from "./activity";
+import type { AttachmentMeta } from "./messenger-types";
+
+// 데모용 스테레오 파형 PNG. 외부 파일을 요청하지 않고 초기화 트랜잭션에서 저장한다.
+const waveformPng = "iVBORw0KGgoAAAANSUhEUgAAALQAAABECAMAAAAfge8ZAAAADFBMVEUlMEo0RGV32LicqvUJXwVwAAACEklEQVR42u2Z25rCIAyEy8z7v/NqAyQBWhf1YrNfuEFzYP6U2KIeJeA4yjGOv29J6IRO6IRO6IROaDH9YmDvaIA9H26y8OrsAVxVhlX1EA/m64FV1vNdwbhUmcKLy8HM400nNL4CjT1ozNBm9YLX0FhAY6R4yuNtaHwGjS7WKAC4AGNcQ2MhD1uOk7+Cxi00ZmgH5qGNUfkaNLSqLi9xMhktCZ/257GrUGh0aHkNN2k/VGiIUp3MhwOOonbJKS+BGl6uwg00tNSjtaKxn54OXc0WWgSPJu+gYYocPM1Ys6DsS2gBUaqegWF146mO0d72sS8dbcS80jF7OuTdoz/l8XzQn3tf1kaU2VOG8D5hDHdTGX2YjFOWhsd+IkY+e0Q75V0furF3VMdNzBb0FWF+3UrohE7o/N0j/3PJ9vjf0NzL4k0M5yzeZPEVNLkFTfHwEpqzPPeguYLmDM2vQHMPmjO0Wb3wNTQX0BwpnvJ8G5qfQbOLNQqSLsAY19BcyNOW4+SvoHkLzRnagXloY1S+Bk2tqstLnExGS8Kn/XnsKhWaHVpe003aDxWaolQn8+Ggo6hdcspLoIaXq3ADTS31aK1o7KenQ1ezhRbBo8k7aJoiB08z1iwq+xJaQJSqZ3BY3XiqY7S3fexLRxsxr3TMng569wh5n477RIx89oh2ygt5ns6vWwmdv3tkeyR0Qid0LMsPCdgYxgtG5RwAAAAASUVORK5CYII=";
+
+export function seedMessageAttachments() {
+  const waveform = Uint8Array.from(atob(waveformPng), character => character.charCodeAt(0));
+  const samples = [
+    { id: "seed-attach-wave", messageId: "msg-group-demo", name: "쇼룸-스테레오-레벨.png",
+      blob: new Blob([waveform], { type: "image/png" }) },
+    { id: "seed-attach-signal", messageId: "msg-dm-spec-reply", name: "콘솔-출력-점검표.txt",
+      blob: new Blob(["스튜디오 B 출력 점검\n1. 보조 출력 레벨 확인\n2. 조정실 입력 단자 대조"], { type: "text/plain" }) },
+  ];
+  return samples.map(({ id, messageId, name, blob }) => {
+    const meta: AttachmentMeta = { id, name, type: blob.type, size: blob.size };
+    return { messageId, meta, blob };
+  });
+}
 
 type TaskSeed = {
   id: string;
@@ -133,12 +151,17 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
     ageMinutes: number, readBy: string[] = []): ActivityData["messages"][number] {
     return { id, conversationId, authorId, body, createdAt: minutesAgo(ageMinutes), readBy };
   }
-  const messages = [
+  const messages: ActivityData["messages"] = [
     message("msg-sales-history", "channel-sales", "emp-sales-lead",
       "견적서의 장비 구성과 납기 안내를 같은 버전으로 맞췄습니다.", 4300, ["emp-sales", "emp-sales-member-1"]),
-    message("msg-sales-price", "channel-sales", "emp-sales-lead",
+    { ...message("msg-sales-price", "channel-sales", "emp-sales-lead",
       "스튜디오 견적의 스피커 스탠드는 옵션으로 분리해 주세요. 오늘 오후에 최종본을 전달합니다.", 32),
-    message("msg-sales-case", "channel-sales", "emp-sales", "랙 케이스 포함 여부는 고객에게 확인했습니다.", 180),
+      reactions: [{ employeeId: "emp-sales-member-2", emoji: "👍" }] },
+    { ...message("msg-sales-case", "channel-sales", "emp-sales", "랙 케이스 포함 여부는 고객에게 확인했습니다.", 180),
+      reactions: [{ employeeId: "emp-sales-lead", emoji: "✅" }, { employeeId: "emp-sales-member-1", emoji: "✅" }] },
+    { ...message("msg-sales-mention", "channel-sales", "emp-sales",
+      "@최민재 지난주 시연 장비의 케이블 길이도 비교표에 넣어주세요.", 8800,
+      ["emp-sales-lead", "emp-sales-member-1", "emp-sales-member-2"]), mentionIds: ["emp-sales-member-1"] },
     { ...message("msg-sales-reply", "channel-sales", "emp-sales-member-1",
       "네, 케이스를 별도 항목으로 넣은 비교표도 준비해 두었습니다.", 115), threadRootId: "msg-sales-case" },
     { ...message("msg-sales-removed", "channel-sales", "emp-sales-member-2", "", 2000), deletedAt: minutesAgo(1995) },
@@ -150,12 +173,14 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
       "반납 예정인 카메라 세트는 예비 배터리도 함께 확인해 주세요.", 43),
     message("msg-dm-spec", "dm-sales-tech", "emp-sales",
       "스튜디오 B 신호 분배 구성을 확인해 주실 수 있나요?", 3120, ["emp-tech"]),
-    message("msg-dm-spec-reply", "dm-sales-tech", "emp-tech",
+    { ...message("msg-dm-spec-reply", "dm-sales-tech", "emp-tech",
       "콘솔 출력은 여유가 있습니다. 조정실 쪽 단자만 확인해서 도면과 함께 보내드릴게요.", 18),
+      replyToId: "msg-dm-spec" },
     message("msg-group-cable", "group-field-demo", "emp-install-lead",
       "쇼룸 바닥 케이블 덮개를 설치했습니다. 장비 반입은 동쪽 출입문을 이용해 주세요.", 1660, ["emp-sales", "emp-tech"]),
-    message("msg-group-demo", "group-field-demo", "emp-rental-lead",
+    { ...message("msg-group-demo", "group-field-demo", "emp-rental-lead",
       "오늘 시연할 무선 마이크와 디지털 콘솔을 쇼룸에 준비해 두었습니다.", 54),
+      reactions: [{ employeeId: "emp-install-lead", emoji: "👍" }] },
     message("msg-private-origin", "dm-leads-only", "emp-tech-lead",
       "스튜디오 B 비용 검토는 두 견적의 운반 조건을 맞춘 뒤 진행하면 좋겠습니다.", 5020, ["emp-sales-lead"]),
     message("msg-management-stock", "channel-management", "emp-management-lead",
@@ -171,6 +196,10 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
     message("msg-install-ready", "channel-installation", "emp-install-member",
       "케이블 트레이가 도면과 같은 높이에 있는지 현장에서 먼저 확인하겠습니다.", 95),
   ];
+  for (const { messageId, meta } of seedMessageAttachments()) {
+    const target = messages.find(message => message.id === messageId)!;
+    target.attachments = [meta];
+  }
 
   const events: ActivityData["events"] = [
     { id: "event-sales-visit", scope: "personal", ownerId: "emp-sales", title: "쇼룸 시연 사전 미팅",

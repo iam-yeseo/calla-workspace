@@ -42,6 +42,7 @@ export function Dashboard({ workspace, onProfile }: { workspace: WorkspaceSnapsh
   const { current, departments, employees, activity } = workspace;
   if (!current) return null;
   const department = departments.find(item => item.id === current.departmentId)?.name;
+  const recentMessages = activity.messages.filter(message => !message.deletedAt).slice(0, 3);
   const today = new Date();
   const metrics = [
     { name: "내게 배정된 업무", value: activity.counts.assigned, unit: "건", href: "#tasks", icon: ClipboardList, color: "indigo" },
@@ -122,9 +123,9 @@ export function Dashboard({ workspace, onProfile }: { workspace: WorkspaceSnapsh
         </HomeSection>
 
         <HomeSection title="최근 메시지" href="#messenger" className="db-messages">
-          {activity.messages.length ? (
+          {recentMessages.length ? (
             <ul className="db-message-list">
-              {activity.messages.slice(0, 3).map(message => {
+              {recentMessages.map(message => {
                 const conversation = activity.conversations.find(item => item.id === message.conversationId);
                 const author = employees.find(person => person.id === message.authorId);
                 const name = author?.name ?? "직원";
@@ -138,7 +139,7 @@ export function Dashboard({ workspace, onProfile }: { workspace: WorkspaceSnapsh
                           <strong>{name}</strong>
                           <small>{conversation?.kind === "dm" && conversation.title === name ? "개인 메시지" : conversation?.title}</small>
                         </span>
-                        <span className="db-message-snippet">{message.body}</span>
+                        <span className="db-message-snippet">{message.body || message.attachments[0]?.name || "첨부파일"}</span>
                       </span>
                       <span className="db-message-aside">
                         <time dateTime={message.createdAt} title={koreanDate.format(sent)}>{koreanDate.format(sent) === koreanDate.format(today) ? clockTime.format(sent) : shortDate.format(sent)}</time>

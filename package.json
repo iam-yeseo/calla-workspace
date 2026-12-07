@@ -11,8 +11,9 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "test:browser": "node tests/phase1-browser.mjs && node tests/phase2-browser.mjs",
-    "test:browser:phase2": "node tests/phase2-browser.mjs"
+    "test:browser": "node tests/phase1-browser.mjs && node tests/phase2-browser.mjs && node tests/phase3-browser.mjs",
+    "test:browser:phase2": "node tests/phase2-browser.mjs",
+    "test:browser:phase3": "node tests/phase3-browser.mjs"
   },
   "dependencies": {
     "lucide-react": "0.577.0",

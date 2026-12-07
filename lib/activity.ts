@@ -1,6 +1,7 @@
 import { canOpenTaskSource, canReadConversation, canReadTask } from "./permissions";
 import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissions";
 import { buildActivitySeed } from "./activity-seed";
+import type { AttachmentMeta } from "./messenger-types";
 
 export type TaskStatus = "대기" | "진행 중" | "검토" | "완료";
 export type TaskPriority = "낮음" | "보통" | "높음" | "긴급";
@@ -21,7 +22,7 @@ interface TaskRecord {
   sourceMessageId?: string;
 }
 
-type ConversationRecord = ConversationAccess & { title: string };
+type ConversationRecord = ConversationAccess & { title: string; requestId?: string };
 
 interface MessageRecord extends MessageAccess {
   authorId: string;
@@ -29,6 +30,12 @@ interface MessageRecord extends MessageAccess {
   createdAt: string;
   readBy: string[];
   threadRootId?: string;
+  replyToId?: string;
+  editedAt?: string | null;
+  mentionIds?: string[];
+  reactions?: { employeeId: string; emoji: string }[];
+  attachments?: AttachmentMeta[];
+  requestId?: string;
 }
 
 export interface VisibleEvent {
@@ -62,6 +69,10 @@ export interface ActivityData {
   messages: MessageRecord[];
   events: EventRecord[];
   notices: Notice[];
+  messageNotifications?: {
+    id: string; recipientId: string; conversationId: string; messageId: string;
+    createdAt: string; checkedAt: string | null;
+  }[];
 }
 
 export interface VisibleTask extends Omit<TaskRecord, "sourceMessageId"> {
@@ -74,6 +85,8 @@ export interface VisibleConversation {
   kind: ConversationAccess["kind"];
   title: string;
   peerId?: string;
+  memberIds: string[];
+  activeMemberIds: string[];
 }
 
 export interface VisibleMessage {
@@ -83,6 +96,14 @@ export interface VisibleMessage {
   body: string;
   createdAt: string;
   unread: boolean;
+  editedAt: string | null;
+  deletedAt: string | null;
+  threadRootId: string | null;
+  replyToId: string | null;
+  readBy: string[];
+  mentionIds: string[];
+  attachments: AttachmentMeta[];
+  reactions: { employeeId: string; emoji: string }[];
 }
 
 export interface ActivitySnapshot {
@@ -113,10 +134,42 @@ interface DirectoryEntry {
   name: string;
 }
 
+function projectMessages(data: ActivityData, channels: Map<string, ConversationRecord>, actorId: string) {
+  const accessible = data.messages.filter(message => channels.has(message.conversationId));
+  const byId = new Map(accessible.map(message => [message.id, message]));
+  const retained = new Set<string>();
+  function reference(message: MessageRecord, id?: string): string | null {
+    return id && byId.get(id)?.conversationId === message.conversationId ? id : null;
+  }
+  for (const message of accessible) {
+    if (message.deletedAt) continue;
+    const thread = reference(message, message.threadRootId);
+    const quote = reference(message, message.replyToId);
+    if (thread) retained.add(thread);
+    if (quote) retained.add(quote);
+  }
+  const messages = accessible.filter(message => !message.deletedAt || retained.has(message.id))
+    .map((message): VisibleMessage => {
+      const deleted = Boolean(message.deletedAt);
+      return {
+        id: message.id, conversationId: message.conversationId, authorId: deleted ? "" : message.authorId,
+        createdAt: message.createdAt, editedAt: deleted ? null : message.editedAt ?? null,
+        deletedAt: message.deletedAt ?? null, body: deleted ? "" : message.body,
+        unread: !deleted && message.authorId !== actorId && !message.readBy.includes(actorId),
+        threadRootId: reference(message, message.threadRootId),
+        replyToId: deleted ? null : reference(message, message.replyToId),
+        mentionIds: deleted ? [] : message.mentionIds ?? [],
+        readBy: deleted ? [] : message.readBy, reactions: deleted ? [] : message.reactions ?? [],
+        attachments: deleted ? [] : message.attachments ?? [],
+      };
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { messages, byId };
+}
+
 export function activityForAccount(
   data: ActivityData,
   actor: PolicyActor | null,
-  employees: readonly DirectoryEntry[],
+  employees: readonly (DirectoryEntry & PolicyActor)[],
   departments: readonly DirectoryEntry[],
   now = new Date(),
 ): ActivitySnapshot {
@@ -140,22 +193,21 @@ export function activityForAccount(
   }
   const channelsById = new Map(allowedChannels.map(channel => [channel.id, channel]));
   const conversations = allowedChannels.map((channel): VisibleConversation => {
+    const members = channel.kind === "department"
+      ? employees.filter(employee => employee.departmentId === channel.departmentId)
+      : employees.filter(employee => channel.memberIds.includes(employee.id));
+    const memberIds = members.map(member => member.id);
+    const activeMemberIds = members.filter(member => member.active).map(member => member.id);
     if (channel.kind === "dm") {
       const peerId = channel.memberIds.find(member => member !== actor.id);
       const peer = employees.find(employee => employee.id === peerId);
-      return { id: channel.id, kind: channel.kind, title: peer?.name ?? "개인 대화", peerId };
+      return { id: channel.id, kind: channel.kind, title: peer?.name ?? "개인 대화", peerId, memberIds, activeMemberIds };
     }
     const title = channel.kind === "department" ? currentDepartment?.name ?? channel.title : channel.title;
-    return { id: channel.id, kind: channel.kind, title };
+    return { id: channel.id, kind: channel.kind, title, memberIds, activeMemberIds };
   });
 
-  const visibleRecords = data.messages.filter(message => !message.deletedAt && channelsById.has(message.conversationId));
-  const messageById = new Map(visibleRecords.map(message => [message.id, message]));
-  const messages = visibleRecords.map((message): VisibleMessage => ({
-    id: message.id, conversationId: message.conversationId, authorId: message.authorId,
-    body: message.body, createdAt: message.createdAt,
-    unread: message.authorId !== actor.id && !message.readBy.includes(actor.id),
-  })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const { messages, byId: messageById } = projectMessages(data, channelsById, actor.id);
 
   const tasks = data.tasks.filter(task => canReadTask(actor, task)).map((task): VisibleTask => {
     const { sourceMessageId, ...details } = task;
