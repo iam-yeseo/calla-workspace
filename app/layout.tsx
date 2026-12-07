@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { basePath, studioCoverUrl } from "../lib/public-assets";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -12,12 +13,14 @@ const pretendard = localFont({
 
 export const metadata: Metadata = {
   title: "Work OS · 사내 워크스페이스",
-  description: "가상 직원 계정으로 회사의 소통과 업무를 살펴보는 Work OS 데모입니다."
+  description: "가상 직원 계정으로 회사의 소통과 업무를 살펴보는 Work OS 데모입니다.",
+  icons: { icon: `${basePath}/favicon.ico` }
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="ko" className={pretendard.variable}>
+    <html lang="ko" className={pretendard.variable}
+      style={{ "--studio-cover-image": `url("${studioCoverUrl}")` } as CSSProperties}>
       <body className={pretendard.className}>{children}</body>
     </html>
   );

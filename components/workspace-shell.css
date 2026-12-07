@@ -90,7 +90,7 @@
 .ws-date { display: flex; align-items: center; gap: 7px; color: #555d83; font-size: 13px; font-weight: 550; }
 .ws-welcome h1 { margin-top: 15px; font-size: clamp(30px, 2.8vw, 42px); line-height: 1.16; letter-spacing: -.045em; font-weight: 720; }
 .ws-welcome-meta { display: flex; gap: 8px; margin-top: 14px; color: #565c73; font-size: 13px; }
-.ws-cover { min-height: 100%; background: #2b3656 url("/studio-cover.webp") 62% 54% / cover no-repeat; }
+.ws-cover { min-height: 100%; background: #2b3656 var(--studio-cover-image) 62% 54% / cover no-repeat; }
 .ws-home-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(220px, .8fr); gap: clamp(24px, 3vw, 48px); margin-top: 35px; }
 .ws-content h2 { margin-bottom: 14px; font-size: 18px; font-weight: 680; line-height: 1.35; letter-spacing: -.028em; }
 .ws-module-list { border-top: 1px solid var(--ws-line); }

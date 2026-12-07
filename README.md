@@ -2,6 +2,12 @@
 
 **Phase 2 대시보드·조직·관리자 화면을 실행할 수 있습니다.** Work OS는 방송·음향·영상 장비 회사의 직원 20명 이하를 위한 한국어 그룹웨어 프로토타입입니다. 가상 계정 15개로 로그인해 직원마다 다른 업무·대화·일정을 조회하고, 관리자 화면에서 인사이동과 권한 위임을 시연할 수 있습니다. 날짜 기준은 서울 시간입니다.
 
+## GitHub Pages 미리보기
+
+[Work OS 데모 열기](https://iam-yeseo.github.io/calla-workspace/)
+
+`work` 브랜치의 Pages 워크플로가 테스트 후 정적 사이트를 빌드해 게시합니다. 실행 결과는 [GitHub Actions](https://github.com/iam-yeseo/calla-workspace/actions/workflows/pages.yml)에서 확인할 수 있습니다. 이 주소에서 바꾼 계정과 가상 데이터는 해당 브라우저에 저장됩니다.
+
 ## 로컬에서 실행
 
 Node.js 24.22.3과 npm 11.19.1로 검증했습니다. 저장소 루트에서 다음 명령을 실행한 뒤 브라우저에서 로컬 개발 주소 `http://localhost:3000`을 엽니다.

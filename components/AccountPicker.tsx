@@ -7,6 +7,7 @@ import {
   Search, UsersRound, X,
 } from "lucide-react";
 import type { WorkspaceSnapshot } from "../lib/workspace";
+import { studioCoverUrl } from "../lib/public-assets";
 import { Brand } from "./Brand";
 import "./account-picker.css";
 
@@ -163,7 +164,7 @@ export function AccountPicker({ workspace, onSelect, mode = "login" }: AccountPi
           <h1 id="login-welcome">반가워요,<br /><span lang="en">Work OS</span>입니다.</h1>
           <p>직원 계정을 선택하고 우리 회사의 워크스페이스에 입장하세요.</p>
           <div className="ak-hero-art">
-            <Image src="/studio-cover.webp" alt="푸른 오디오 믹서의 페이더와 조절 다이얼"
+            <Image src={studioCoverUrl} alt="푸른 오디오 믹서의 페이더와 조절 다이얼"
               fill sizes="(max-width: 800px) 92vw, 550px" unoptimized priority />
           </div>
         </section>
