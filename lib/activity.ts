@@ -1,0 +1,190 @@
+import { canOpenTaskSource, canReadConversation, canReadTask } from "./permissions";
+import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissions";
+import { buildActivitySeed } from "./activity-seed";
+
+export type TaskStatus = "대기" | "진행 중" | "검토" | "완료";
+export type TaskPriority = "낮음" | "보통" | "높음" | "긴급";
+
+interface TaskRecord {
+  id: string;
+  title: string;
+  body: string;
+  requesterId: string;
+  assigneeId: string;
+  assignedDepartmentId: string;
+  createdAt: string;
+  updatedAt: string;
+  dueDate: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  progress: number;
+  sourceMessageId?: string;
+}
+
+type ConversationRecord = ConversationAccess & { title: string };
+
+interface MessageRecord extends MessageAccess {
+  authorId: string;
+  body: string;
+  createdAt: string;
+  readBy: string[];
+  threadRootId?: string;
+}
+
+export interface VisibleEvent {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  startAt: string;
+  endAt: string;
+  scope: "personal" | "department" | "company";
+}
+
+type EventRecord = Omit<VisibleEvent, "scope"> & (
+  | { scope: "personal"; ownerId: string }
+  | { scope: "department"; departmentId: string }
+  | { scope: "company" }
+);
+
+export interface Notice {
+  id: string;
+  authorId: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  pinned: boolean;
+}
+
+export interface ActivityData {
+  tasks: TaskRecord[];
+  conversations: ConversationRecord[];
+  messages: MessageRecord[];
+  events: EventRecord[];
+  notices: Notice[];
+}
+
+export interface VisibleTask extends Omit<TaskRecord, "sourceMessageId"> {
+  overdue: boolean;
+  source: { messageId: string; conversationId: string } | null;
+}
+
+export interface VisibleConversation {
+  id: string;
+  kind: ConversationAccess["kind"];
+  title: string;
+  peerId?: string;
+}
+
+export interface VisibleMessage {
+  id: string;
+  conversationId: string;
+  authorId: string;
+  body: string;
+  createdAt: string;
+  unread: boolean;
+}
+
+export interface ActivitySnapshot {
+  tasks: VisibleTask[];
+  conversations: VisibleConversation[];
+  messages: VisibleMessage[];
+  events: VisibleEvent[];
+  todayEvents: VisibleEvent[];
+  notices: Notice[];
+  counts: { assigned: number; inProgress: number; unread: number };
+}
+
+const kstDateFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+export function seoulDate(date: Date): string {
+  return kstDateFormatter.format(date);
+}
+
+export function createActivityData(seededAt: string): ActivityData {
+  const instant = new Date(seededAt);
+  return buildActivitySeed(instant, seoulDate(instant));
+}
+
+interface DirectoryEntry {
+  id: string;
+  name: string;
+}
+
+export function activityForAccount(
+  data: ActivityData,
+  actor: PolicyActor | null,
+  employees: readonly DirectoryEntry[],
+  departments: readonly DirectoryEntry[],
+  now = new Date(),
+): ActivitySnapshot {
+  if (!actor?.active) {
+    return {
+      tasks: [], conversations: [], messages: [], events: [], todayEvents: [], notices: [],
+      counts: { assigned: 0, inProgress: 0, unread: 0 },
+    };
+  }
+
+  const today = seoulDate(now);
+  const todayStart = new Date(`${today}T00:00:00+09:00`);
+  const tomorrowStart = new Date(todayStart.getTime() + 86_400_000).toISOString();
+  const allowedChannels = data.conversations.filter(channel => canReadConversation(actor, channel));
+  const currentDepartment = departments.find(department => department.id === actor.departmentId);
+  if (currentDepartment && !allowedChannels.some(channel => channel.kind === "department")) {
+    allowedChannels.push({
+      id: `channel-${currentDepartment.id}`, kind: "department",
+      departmentId: currentDepartment.id, title: currentDepartment.name,
+    });
+  }
+  const channelsById = new Map(allowedChannels.map(channel => [channel.id, channel]));
+  const conversations = allowedChannels.map((channel): VisibleConversation => {
+    if (channel.kind === "dm") {
+      const peerId = channel.memberIds.find(member => member !== actor.id);
+      const peer = employees.find(employee => employee.id === peerId);
+      return { id: channel.id, kind: channel.kind, title: peer?.name ?? "개인 대화", peerId };
+    }
+    const title = channel.kind === "department" ? currentDepartment?.name ?? channel.title : channel.title;
+    return { id: channel.id, kind: channel.kind, title };
+  });
+
+  const visibleRecords = data.messages.filter(message => !message.deletedAt && channelsById.has(message.conversationId));
+  const messageById = new Map(visibleRecords.map(message => [message.id, message]));
+  const messages = visibleRecords.map((message): VisibleMessage => ({
+    id: message.id, conversationId: message.conversationId, authorId: message.authorId,
+    body: message.body, createdAt: message.createdAt,
+    unread: message.authorId !== actor.id && !message.readBy.includes(actor.id),
+  })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const tasks = data.tasks.filter(task => canReadTask(actor, task)).map((task): VisibleTask => {
+    const { sourceMessageId, ...details } = task;
+    const message = sourceMessageId ? messageById.get(sourceMessageId) : undefined;
+    const channel = message && channelsById.get(message.conversationId);
+    const source = message && canOpenTaskSource(actor, task, message, channel ?? null)
+      ? { messageId: message.id, conversationId: message.conversationId }
+      : null;
+    return { ...details, source, overdue: task.status !== "완료" && task.dueDate < today };
+  }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  const events = data.events.filter(event => {
+    if (event.scope === "personal") return event.ownerId === actor.id;
+    if (event.scope === "department") return event.departmentId === actor.departmentId;
+    return event.scope === "company";
+  }).map(({ id, title, description, location, startAt, endAt, scope }): VisibleEvent => ({
+    id, title, description, location, startAt, endAt, scope,
+  })).sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const todayEvents = events.filter(event => event.startAt < tomorrowStart && event.endAt > todayStart.toISOString());
+  const notices = [...data.notices].sort((a, b) =>
+    Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt),
+  );
+  const assigned = tasks.filter(task => task.assigneeId === actor.id);
+  return {
+    conversations, tasks, messages, events, todayEvents, notices,
+    counts: {
+      assigned: assigned.length,
+      inProgress: assigned.filter(task => task.status === "진행 중").length,
+      unread: messages.filter(message => message.unread).length,
+    },
+  };
+}

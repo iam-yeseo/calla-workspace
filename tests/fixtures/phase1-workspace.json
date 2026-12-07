@@ -1,0 +1,256 @@
+{
+  "configuration": {
+    "id": "workspace",
+    "schemaVersion": 1,
+    "seedVersion": 1,
+    "seededAt": "2025-11-23T15:45:00.000Z",
+    "generation": "phase1-saved-session",
+    "departments": [
+      {
+        "id": "management",
+        "name": "경영지원팀"
+      },
+      {
+        "id": "sales",
+        "name": "영업팀"
+      },
+      {
+        "id": "tech",
+        "name": "기술영업팀"
+      },
+      {
+        "id": "rental",
+        "name": "렌탈팀"
+      },
+      {
+        "id": "installation",
+        "name": "시공팀"
+      }
+    ],
+    "roles": [
+      {
+        "id": "employee",
+        "name": "일반 직원",
+        "permissions": []
+      },
+      {
+        "id": "lead",
+        "name": "부서 책임자",
+        "permissions": [
+          "notice.publish"
+        ]
+      },
+      {
+        "id": "executive",
+        "name": "경영진",
+        "permissions": []
+      },
+      {
+        "id": "admin",
+        "name": "시스템 관리자",
+        "permissions": [
+          "workspace.reset"
+        ]
+      }
+    ],
+    "ranks": [
+      {
+        "id": "associate",
+        "name": "사원"
+      },
+      {
+        "id": "senior",
+        "name": "대리"
+      },
+      {
+        "id": "manager",
+        "name": "과장"
+      },
+      {
+        "id": "director",
+        "name": "이사"
+      }
+    ],
+    "positions": [
+      {
+        "id": "member",
+        "name": "팀원"
+      },
+      {
+        "id": "lead",
+        "name": "팀장"
+      },
+      {
+        "id": "executive",
+        "name": "경영진"
+      }
+    ]
+  },
+  "employees": [
+    {
+      "id": "emp-sales",
+      "name": "한서윤",
+      "departmentId": "sales",
+      "roleId": "employee",
+      "rankId": "senior",
+      "positionId": "member",
+      "extension": "201",
+      "avatar": "indigo",
+      "active": true
+    },
+    {
+      "id": "emp-tech",
+      "name": "김도현",
+      "departmentId": "tech",
+      "roleId": "employee",
+      "rankId": "senior",
+      "positionId": "member",
+      "extension": "301",
+      "avatar": "teal",
+      "active": true
+    },
+    {
+      "id": "emp-admin",
+      "name": "이정민",
+      "departmentId": "management",
+      "roleId": "admin",
+      "rankId": "manager",
+      "positionId": "member",
+      "extension": "101",
+      "avatar": "violet",
+      "active": true
+    },
+    {
+      "id": "emp-director",
+      "name": "정유진",
+      "departmentId": null,
+      "roleId": "executive",
+      "rankId": "director",
+      "positionId": "executive",
+      "extension": "100",
+      "avatar": "amber",
+      "active": true
+    },
+    {
+      "id": "emp-management-lead",
+      "name": "박시온",
+      "departmentId": "management",
+      "roleId": "lead",
+      "rankId": "manager",
+      "positionId": "lead",
+      "extension": "102",
+      "avatar": "blue",
+      "active": true
+    },
+    {
+      "id": "emp-management-member",
+      "name": "유하린",
+      "departmentId": "management",
+      "roleId": "employee",
+      "rankId": "associate",
+      "positionId": "member",
+      "extension": "103",
+      "avatar": "rose",
+      "active": true
+    },
+    {
+      "id": "emp-sales-lead",
+      "name": "서지우",
+      "departmentId": "sales",
+      "roleId": "lead",
+      "rankId": "manager",
+      "positionId": "lead",
+      "extension": "202",
+      "avatar": "teal",
+      "active": true
+    },
+    {
+      "id": "emp-sales-member-1",
+      "name": "최민재",
+      "departmentId": "sales",
+      "roleId": "employee",
+      "rankId": "associate",
+      "positionId": "member",
+      "extension": "203",
+      "avatar": "blue",
+      "active": true
+    },
+    {
+      "id": "emp-sales-member-2",
+      "name": "윤서진",
+      "departmentId": "sales",
+      "roleId": "employee",
+      "rankId": "senior",
+      "positionId": "member",
+      "extension": "204",
+      "avatar": "rose",
+      "active": true
+    },
+    {
+      "id": "emp-tech-lead",
+      "name": "문지안",
+      "departmentId": "tech",
+      "roleId": "lead",
+      "rankId": "manager",
+      "positionId": "lead",
+      "extension": "302",
+      "avatar": "violet",
+      "active": true
+    },
+    {
+      "id": "emp-tech-member",
+      "name": "강이준",
+      "departmentId": "tech",
+      "roleId": "employee",
+      "rankId": "associate",
+      "positionId": "member",
+      "extension": "303",
+      "avatar": "amber",
+      "active": true
+    },
+    {
+      "id": "emp-rental-lead",
+      "name": "임현우",
+      "departmentId": "rental",
+      "roleId": "lead",
+      "rankId": "manager",
+      "positionId": "lead",
+      "extension": "401",
+      "avatar": "indigo",
+      "active": true
+    },
+    {
+      "id": "emp-rental-member",
+      "name": "조아영",
+      "departmentId": "rental",
+      "roleId": "employee",
+      "rankId": "associate",
+      "positionId": "member",
+      "extension": "402",
+      "avatar": "rose",
+      "active": true
+    },
+    {
+      "id": "emp-install-lead",
+      "name": "권태준",
+      "departmentId": "installation",
+      "roleId": "lead",
+      "rankId": "manager",
+      "positionId": "lead",
+      "extension": "501",
+      "avatar": "blue",
+      "active": true
+    },
+    {
+      "id": "emp-install-member",
+      "name": "송나은",
+      "departmentId": "installation",
+      "roleId": "employee",
+      "rankId": "associate",
+      "positionId": "member",
+      "extension": "502",
+      "avatar": "teal",
+      "active": true
+    }
+  ]
+}

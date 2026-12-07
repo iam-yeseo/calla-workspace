@@ -1,0 +1,377 @@
+import {
+  AVATARS,
+  createDemoData,
+  type CatalogEntry,
+  type Configuration,
+  type DemoData,
+  type Employee,
+  type StoredEmployee,
+  type WorkspaceSnapshot,
+} from "./workspace-data";
+
+import { activityForAccount, createActivityData, type ActivityData } from "./activity";
+import {
+  assertPermission, availableScopes, PERMISSIONS, validateRoleGrants,
+  type CatalogKind, type EmployeeInput, type PermissionKey, type RoleGrant,
+} from "./admin-policy";
+import { changedCatalog, changedEmployee, changedGrants } from "./admin-commands";
+
+export { GLOBAL_ONLY, PERMISSIONS, hasAdminAccess } from "./admin-policy";
+export type { CatalogKind, EmployeeInput, GrantScopes, PermissionKey, RoleGrant } from "./admin-policy";
+export { AVATARS };
+export type { CatalogEntry, Employee, WorkspaceSnapshot };
+
+const DATABASE = "work-os-demo";
+const DATABASE_VERSION = 2;
+const SESSION = "work-os.session";
+const REVISION = "work-os.revision";
+const CHANGE = "work-os:change";
+const STORES = ["configuration", "employees", "activity"];
+
+interface WorkspaceData extends DemoData {
+  activity: ActivityData;
+}
+
+interface LegacyRole extends CatalogEntry {
+  permissions: string[];
+}
+
+function migrateConfiguration(previous: Omit<Configuration, "schemaVersion" | "seedVersion" | "roles"> &
+  { schemaVersion: number; seedVersion: number; roles: LegacyRole[] }): Configuration {
+  if (!previous || previous.schemaVersion !== 1 || previous.seedVersion !== 1 ||
+      !Array.isArray(previous.roles) || !previous.roles.every(role => Array.isArray(role.permissions))) {
+    throw new Error("이전 버전의 데모 구성을 확인해 주세요.");
+  }
+  return {
+    ...previous, schemaVersion: 2, seedVersion: 2,
+    roles: previous.roles.map(({ id, name, permissions }) => ({
+      id, name, grants: PERMISSIONS
+        .filter(rule => permissions.includes(rule.id) || (id === "admin" && rule.id !== "notice.publish" && rule.id !== "workspace.reset"))
+        .map(rule => ({ permission: rule.id, departmentId: null })),
+    })),
+  };
+}
+
+function storageError(cause: unknown): Error {
+  const name = cause instanceof Error ? cause.name : "";
+  if (name === "QuotaExceededError") {
+    return new Error("브라우저 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.");
+  }
+  if (name === "VersionError") {
+    return new Error("더 새로운 버전의 데모 데이터가 있습니다. 앱을 새로고침해 주세요.");
+  }
+  if (name === "SecurityError" || name === "InvalidStateError") {
+    return new Error("이 브라우저에서 사이트 저장소에 접근할 수 없습니다. 사이트 데이터 설정을 확인해 주세요.");
+  }
+  return new Error("데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.");
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = window.indexedDB.open(DATABASE, DATABASE_VERSION);
+    } catch (cause) {
+      reject(storageError(cause));
+      return;
+    }
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("다른 탭에서 이전 버전의 데모를 사용 중입니다. 해당 탭을 닫고 다시 시도해 주세요."));
+    };
+    request.onupgradeneeded = (event) => {
+      const tx = request.transaction!;
+      if (blocked) {
+        tx.abort();
+        return;
+      }
+      const db = request.result;
+      const activity = db.createObjectStore("activity", { keyPath: "id" });
+      if (event.oldVersion === 0) {
+        const config = db.createObjectStore("configuration", { keyPath: "id" });
+        const employees = db.createObjectStore("employees", { keyPath: "id" });
+        const seed = createDemoData();
+        config.add(seed.configuration);
+        for (const employee of seed.employees) employees.add(employee);
+        activity.add({ id: "workspace", value: createActivityData(seed.configuration.seededAt) });
+        return;
+      }
+      // v1의 가상 세션 세대, 직원·프로필 및 조직 ID를 유지한 상태에서 권한과 활동을 추가한다.
+      const config = tx.objectStore("configuration");
+      const read = config.get("workspace");
+      const employees = tx.objectStore("employees").getAll();
+      employees.onsuccess = () => {
+        try {
+          const next = migrateConfiguration(read.result);
+          validateData(next, employees.result);
+          config.put(next);
+          activity.add({ id: "workspace", value: createActivityData(next.seededAt) });
+        } catch {
+          tx.abort();
+        }
+      };
+    };
+    request.onerror = () => reject(storageError(request.error));
+    request.onsuccess = () => {
+      const db = request.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+  });
+}
+
+function isCatalog(value: unknown): value is CatalogEntry[] {
+  return Array.isArray(value) && value.every(entry =>
+    entry && typeof entry.id === "string" && typeof entry.name === "string",
+  );
+}
+
+function validateData(configuration: Configuration | undefined, employees: StoredEmployee[]): DemoData {
+  if (!configuration || configuration.schemaVersion !== 2 || configuration.seedVersion !== 2 ||
+      typeof configuration.generation !== "string" ||
+      !isCatalog(configuration.roles) || !configuration.roles.every(role => Array.isArray(role.grants)) ||
+      !isCatalog(configuration.departments) || !isCatalog(configuration.ranks) || !isCatalog(configuration.positions)) {
+    throw new Error("저장된 데모 구성을 읽을 수 없습니다. 이 버전과 호환되는지 확인해 주세요.");
+  }
+  for (const role of configuration.roles) validateRoleGrants(role.grants, configuration);
+  const valid = employees.every(person =>
+    typeof person.id === "string" && typeof person.name === "string" && typeof person.active === "boolean" &&
+    typeof person.avatar === "string" && typeof person.extension === "string" &&
+    configuration.roles.some(role => role.id === person.roleId) &&
+    configuration.ranks.some(rank => rank.id === person.rankId) &&
+    (person.positionId === null || configuration.positions.some(position => position.id === person.positionId)) &&
+    (person.departmentId === null || configuration.departments.some(dept => dept.id === person.departmentId)),
+  );
+  if (!valid) throw new Error("직원 데이터의 참조 정보를 읽을 수 없습니다. 저장된 데이터 버전을 확인해 주세요.");
+  return { configuration, employees };
+}
+
+// 각 명령은 같은 트랜잭션 안에서 최신 계정·권한을 확인하고 레코드를 변경한다.
+async function withWorkspace<T>(
+  mode: IDBTransactionMode,
+  run: (data: WorkspaceData, tx: IDBTransaction) => T,
+): Promise<T> {
+  const db = await openDatabase();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORES, mode);
+      const config = tx.objectStore("configuration").get("workspace");
+      const people = tx.objectStore("employees").getAll();
+      const activity = tx.objectStore("activity").get("workspace");
+      let result: T;
+      let commandError: unknown;
+      let completedReads = 0;
+      const ready = () => {
+        completedReads += 1;
+        if (completedReads !== 3) return;
+        try {
+          if (!activity.result?.value) throw new Error("저장된 활동 데이터를 읽을 수 없습니다.");
+          result = run({ ...validateData(config.result, people.result), activity: activity.result.value }, tx);
+        } catch (cause) {
+          commandError = cause;
+          tx.abort();
+        }
+      };
+      config.onsuccess = ready;
+      people.onsuccess = ready;
+      activity.onsuccess = ready;
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(commandError ?? storageError(tx.error));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+interface Session {
+  employeeId: string;
+  generation: string;
+}
+
+function session(): Session | null {
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem(SESSION);
+  } catch (cause) {
+    throw storageError(cause);
+  }
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null &&
+        "employeeId" in parsed && typeof parsed.employeeId === "string" &&
+        "generation" in parsed && typeof parsed.generation === "string") {
+      return { employeeId: parsed.employeeId, generation: parsed.generation };
+    }
+  } catch {
+    // 유효하지 않은 포인터로는 어떤 계정도 열지 않는다.
+  }
+  return null;
+}
+
+function setSession(value: Session | null) {
+  try {
+    if (value) window.localStorage.setItem(SESSION, JSON.stringify(value));
+    else window.localStorage.removeItem(SESSION);
+  } catch (cause) {
+    throw storageError(cause);
+  }
+}
+
+function activeEmployee(data: DemoData): StoredEmployee | null {
+  const selected = session();
+  if (!selected || selected.generation !== data.configuration.generation) return null;
+  return data.employees.find(person => person.id === selected.employeeId && person.active) ?? null;
+}
+
+function requireActor(data: DemoData, actorId: string): StoredEmployee {
+  const actor = activeEmployee(data);
+  if (!actor || actor.id !== actorId) {
+    throw new Error("사용 중인 계정이 변경되었습니다. 현재 계정을 확인하고 다시 시도해 주세요.");
+  }
+  return actor;
+}
+
+function publishChange() {
+  window.dispatchEvent(new Event(CHANGE));
+  // 다른 탭에는 본문·계정 정보 없이 변경만 알린다. 포커스 복귀 시에도 재조회한다.
+  try {
+    window.localStorage.setItem(REVISION, new Date().toISOString() + "-" + crypto.getRandomValues(new Uint32Array(1))[0]);
+  } catch {
+    // DB 커밋이 성공한 경우 부가 갱신 신호 실패로 저장 실패를 표시하지 않는다.
+  }
+}
+
+export function subscribeWorkspace(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SESSION || event.key === REVISION) listener();
+  };
+  window.addEventListener(CHANGE, listener);
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("focus", listener);
+  return () => {
+    window.removeEventListener(CHANGE, listener);
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("focus", listener);
+  };
+}
+
+export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
+  return withWorkspace("readonly", data => {
+    const actor = activeEmployee(data);
+    const { roles, ranks, positions, departments } = data.configuration;
+    const employees: Employee[] = data.employees.map(({ rankId, positionId, ...employee }) => ({
+      ...employee, rankId, positionId,
+      rank: ranks.find(rank => rank.id === rankId)!.name,
+      position: positions.find(position => position.id === positionId)?.name ?? "",
+    })).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    const grantScopes = availableScopes(actor, roles);
+    const capabilities = Object.keys(grantScopes) as PermissionKey[];
+    const canViewTitles = !!actor && (capabilities.includes("employees.manage") || capabilities.includes("roles.assign") || capabilities.includes("titles.manage"));
+    return {
+      grantScopes, capabilities,
+      ranks: canViewTitles ? ranks : [],
+      positions: canViewTitles ? positions : [],
+      roleGrants: capabilities.includes("permissions.manage") ? Object.fromEntries(roles.map(role => [role.id, role.grants])) : {},
+      activity: activityForAccount(data.activity, actor, employees, departments),
+      employees,
+      current: employees.find(person => person.id === actor?.id) ?? null,
+      departments,
+      roles: roles.map(({ id, name }) => ({ id, name })),
+    };
+  });
+}
+
+export async function signIn(id: string): Promise<WorkspaceSnapshot> {
+  await withWorkspace("readwrite", data => {
+    if (!data.employees.some(person => person.id === id && person.active)) {
+      throw new Error("선택한 계정으로 로그인할 수 없습니다. 활성 계정을 선택해 주세요.");
+    }
+    setSession({ employeeId: id, generation: data.configuration.generation });
+  });
+  publishChange();
+  return loadWorkspace();
+}
+
+export async function signOut(): Promise<WorkspaceSnapshot> {
+  await withWorkspace("readwrite", () => setSession(null));
+  publishChange();
+  return loadWorkspace();
+}
+
+export async function updateProfile(
+  actorId: string,
+  profile: Pick<Employee, "extension" | "avatar">,
+): Promise<WorkspaceSnapshot> {
+  await withWorkspace("readwrite", (data, tx) => {
+    const actor = requireActor(data, actorId);
+    const extension = typeof profile?.extension === "string" ? profile.extension.trim() : "";
+    if (!/^\d{3,4}$/.test(extension)) throw new Error("가상 사내 내선은 숫자 3~4자리로 입력해 주세요.");
+    if (!AVATARS.some(avatar => avatar === profile.avatar)) throw new Error("목록에서 프로필 색상을 선택해 주세요.");
+    tx.objectStore("employees").put({ ...actor, extension, avatar: profile.avatar });
+  });
+  publishChange();
+  return loadWorkspace();
+}
+
+export async function resetDemo(actorId: string): Promise<WorkspaceSnapshot> {
+  const formerGeneration = await withWorkspace("readwrite", (data, tx) => {
+    const actor = requireActor(data, actorId);
+    assertPermission(availableScopes(actor, data.configuration.roles), "workspace.reset", null);
+    const seed = createDemoData();
+    const employees = tx.objectStore("employees");
+    employees.clear();
+    for (const person of seed.employees) employees.add(person);
+    tx.objectStore("configuration").put(seed.configuration);
+    tx.objectStore("activity").put({ id: "workspace", value: createActivityData(seed.configuration.seededAt) });
+    return data.configuration.generation;
+  });
+  if (session()?.generation === formerGeneration) setSession(null);
+  publishChange();
+  return loadWorkspace();
+}
+
+
+async function changeWorkspace(
+  actorId: string,
+  command: (data: DemoData, actor: StoredEmployee, tx: IDBTransaction) => void,
+): Promise<WorkspaceSnapshot> {
+  await withWorkspace("readwrite", (data, tx) => command(data, requireActor(data, actorId), tx));
+  publishChange();
+  return loadWorkspace();
+}
+
+export function createEmployee(actorId: string, input: EmployeeInput): Promise<WorkspaceSnapshot> {
+  return changeWorkspace(actorId, (data, actor, tx) => {
+    tx.objectStore("employees").add(changedEmployee(data, actor, null, input));
+  });
+}
+
+export function updateEmployee(
+  actorId: string, employeeId: string, input: EmployeeInput, expected?: EmployeeInput,
+): Promise<WorkspaceSnapshot> {
+  return changeWorkspace(actorId, (data, actor, tx) => {
+    tx.objectStore("employees").put(changedEmployee(data, actor, employeeId, input, expected));
+  });
+}
+
+export function saveCatalogEntry(
+  actorId: string, kind: CatalogKind, id: string | null, name: string, expectedName?: string,
+): Promise<WorkspaceSnapshot> {
+  return changeWorkspace(actorId, (data, actor, tx) => {
+    tx.objectStore("configuration").put(changedCatalog(data, actor, kind, id, name, expectedName));
+  });
+}
+
+export function saveRoleGrants(
+  actorId: string, roleId: string, grants: RoleGrant[], expected?: RoleGrant[],
+): Promise<WorkspaceSnapshot> {
+  return changeWorkspace(actorId, (data, actor, tx) => {
+    tx.objectStore("configuration").put(changedGrants(data, actor, roleId, grants, expected));
+  });
+}

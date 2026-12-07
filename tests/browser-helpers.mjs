@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+
+export const target = process.env.BASE_URL || 'http://localhost:3000';
+export function launchBrowser() {
+  return chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || '/usr/bin/chromium',
+    headless: true,
+  });
+}
+
+export async function selectAccount(page, name, switching = false) {
+  const form = page.getByRole('form', { name: switching ? '전환할 직원 선택' : '데모 계정 선택' });
+  await form.getByLabel('직원 이름 검색').fill(name);
+  const radio = form.getByRole('radio', { name: new RegExp(name) });
+  assert.equal(await radio.count(), 1);
+  await radio.focus();
+  await radio.press('Space');
+  assert.equal(await radio.isChecked(), true);
+  await form.getByRole('button', { name: switching ? '선택한 계정으로 전환' : '선택한 계정으로 로그인' }).click();
+  await form.waitFor({ state: 'hidden' });
+}
+
+export async function exerciseBrowser(browser, name, options, scenario) {
+  const context = await browser.newContext({ ...options, locale: 'ko-KR', timezoneId: 'America/Los_Angeles' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(`${message.text()} (${message.location().url})`);
+  });
+  try {
+    await scenario(page);
+    assert.deepEqual(errors, [], '브라우저 콘솔 및 처리되지 않은 예외');
+    console.log(`✓ ${name}`);
+  } finally {
+    await context.close();
+  }
+}
+
