@@ -125,9 +125,8 @@
   .tk-row { grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: "title title status" "owner priority due" "owner progress due"; gap: 4px; }
 }
 @container (max-width: 370px) {
-  .tk-scopes { gap: 8px; }
-  .tk-scopes a { font-size: 12px; }
-  .tk-scopes a span { display: none; }
+  .tk-scopes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tk-scopes a { flex-direction: column; gap: 2px; font-size: 12px; }
   .tk-filters select { padding-inline: 5px; font-size: 12px; }
 }
 @media (min-width: 768px) and (max-width: 1050px) {

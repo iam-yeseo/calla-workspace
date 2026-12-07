@@ -38,6 +38,7 @@
 .mr-foot { gap: 12px; flex-wrap: wrap; margin-top: 4px; }
 .mr-row .mr-thread-link { gap: 5px; padding: 2px 0; font-size: 12px; color: var(--primary); font-weight: 630; }
 .mr-read { gap: 4px; font-size: 11px; }
+.mr-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .mr-actions { position: absolute; top: 3px; right: 4px; }
 .mr-actions .mr-more {
   width: 31px; height: 29px; display: grid; place-items: center; padding: 0; border-radius: 6px; color: var(--muted);
@@ -75,7 +76,7 @@
 .mc-file .mc-file-icon { padding: 5px; color: var(--muted); }
 .mc-file > span { min-width: 0; }
 .mc-file strong, .mc-file small { display: block; font-size: 11px; }
-.mc-file strong { font-weight: 550; overflow-wrap: anywhere; }
+.mc-file strong { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-file small { color: var(--muted); }
 .mc-file button { width: 25px; height: 26px; }
 .mc-textarea-wrap { position: relative; }
@@ -103,6 +104,8 @@
 .mc-mention-list .ws-avatar { width: 23px; height: 23px; font-size: 11px; }
 .mc-mention-list strong { font-size: 13px; font-weight: 620; }
 .mc-mention-list small { color: var(--muted); font-size: 11px; }
+.mc-mention-list small, .ms-people small { overflow-wrap: anywhere; }
+.mc-mention-list strong { flex: none; }
 @media (hover:hover) and (pointer:fine) {
   .mr-row:not(:hover):not(:focus-within) .mr-more:not([aria-expanded="true"]) { opacity: .5; }
 }
@@ -110,13 +113,17 @@
   .mr-row { gap: 7px; padding: 8px 3px; }
   .mr-row .mr-avatar { width: 29px; height: 29px; }
   .mr-actions { top: -3px; right: 0; }
-  .mr-byline { margin-right: 40px; }
+  .mr-byline { min-height: 32px; margin-right: 40px; }
   .mr-actions .mr-more, .mr-options button, .mr-emoji-options button, .mc-tools button, .mc-composer .mc-send, .mc-context button, .mc-file button, .mc-mention-list button {
     min-width: 44px; min-height: 44px;
   }
   .mr-options { min-width: 154px; }
   .mr-emoji-options { min-width: 144px; }
   .mr-row .mr-thread-link, .mr-row .mr-reactions button, .mr-row .mr-tasks button { min-height: 44px; }
+  .mr-row .mr-reactions button, .mr-image-state button, .mr-delete-dialog button { min-width: 44px; min-height: 44px; }
+  .mc-files { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding: 4px 6px; }
+  .mc-file { flex: none; max-width: min(100%, 270px); padding-block: 0; }
+  .mc-file button { flex: none; }
   .mc-composer textarea { resize: none; min-height: 45px; font-size: 16px; padding-top: 7px; }
   .mc-toolbar { padding: 0 3px 3px; }
   .mc-key-hint { display: none; }
@@ -124,3 +131,15 @@
   .mc-context > div { display: block; }
   .mc-context > div span { display: block; }
 }
+/* 키보드 또는 가로 화면으로 높이가 좁아져도 파일 제거·전송을 같은 화면에서 수행한다. */
+.ms-workspace[data-compact="true"] .mc-input-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.ms-workspace[data-compact="true"] .mc-files { grid-column: 1 / -1; }
+.ms-workspace[data-compact="true"] .mc-toolbar { gap: 2px; padding: 0 2px; }
+.ms-workspace[data-compact="true"] .mc-mention-menu { width: min(260px, calc(100vw - 8px)); }
+.ms-workspace[data-compact="true"] .mc-mention-list { max-height: min(140px, 33dvh); }
+.ms-workspace[data-compact="true"] .mc-context { min-height: 44px; margin-bottom: 2px; padding: 0 5px; }
+.ms-workspace[data-compact="true"] .mc-context { grid-column: 1 / -1; }
+.ms-workspace[data-compact="true"] .mc-context:has(+ .mc-files) { grid-column: 1; grid-row: 1; min-width: 0; }
+.ms-workspace[data-compact="true"] .mc-context + .mc-files { grid-column: 2; grid-row: 1; width: 141px; }
+.ms-workspace[data-compact="true"] .mc-context + .mc-files .mc-file-icon,
+.ms-workspace[data-compact="true"] .mc-context + .mc-files img { display: none; }

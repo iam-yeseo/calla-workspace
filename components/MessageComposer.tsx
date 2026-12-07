@@ -6,6 +6,7 @@ import type { VisibleMessage } from "../lib/activity";
 import type { CatalogEntry, Employee } from "../lib/workspace";
 import { isPreviewableImage, MAX_MESSAGE_LENGTH, validateAttachments } from "../lib/messenger-types";
 import { attachmentDescription } from "./attachment-format";
+import { employeeDetail } from "./messenger-employee-label";
 import "./message-controls.css";
 
 export interface ComposerValue { body: string; mentionIds: string[]; files: File[]; requestId: string }
@@ -65,7 +66,7 @@ function SelectedFile({ file, onRemove, disabled }: { file: File; onRemove: () =
   }, [file]);
   return <div className="mc-file">
     {url ? <img alt="" src={url} /> : <FileText className="mc-file-icon" size={18} />}
-    <span><strong>{file.name}</strong><small>{attachmentDescription(file.name, file.type, file.size)}</small></span>
+    <span><strong title={file.name}>{file.name}</strong><small>{attachmentDescription(file.name, file.type, file.size)}</small></span>
     <button type="button" disabled={disabled} aria-label={file.name + " 첨부 제거"} onClick={onRemove}><X size={15} /></button>
   </div>;
 }
@@ -189,16 +190,21 @@ export function MessageComposer({ participants, departments, context, thread = f
 
   useEffect(() => {
     if (!candidates.length) return;
-    document.getElementById(listId + "-" + option)?.scrollIntoView({ block: "nearest" });
+    const item = document.getElementById(listId + "-" + option);
+    const list = item?.parentElement;
+    if (!item || !list) return;
+    const bounds = list.getBoundingClientRect(), row = item.getBoundingClientRect();
+    if (row.top < bounds.top) list.scrollTop += row.top - bounds.top;
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
   }, [listId, option, candidates.length]);
 
   return <form className="mc-composer" aria-label={label + " 도구"} onSubmit={event => { event.preventDefault(); void send(); }}>
-    {context && <div className="mc-context">
-      {editing ? <PencilLine size={15} /> : <CornerDownRight size={17} />}
-      <div><strong>{editing ? "메시지 수정 중" : "답장할 메시지"}</strong><span>{context.message.body || (context.message.deletedAt ? "삭제된 메시지" : "첨부 메시지")}</span></div>
-      <button type="button" disabled={busy} onClick={onCancelContext} aria-label={editing ? "수정 취소" : "답장 취소"}><X size={17} /></button>
-    </div>}
     <div className="mc-input-box">
+      {context && <div className="mc-context">
+        {editing ? <PencilLine size={15} /> : <CornerDownRight size={17} />}
+        <div><strong>{editing ? "메시지 수정 중" : "답장할 메시지"}</strong><span>{context.message.body || (context.message.deletedAt ? "삭제된 메시지" : "첨부 메시지")}</span></div>
+        <button type="button" disabled={busy} onClick={onCancelContext} aria-label={editing ? "수정 취소" : "답장 취소"}><X size={17} /></button>
+      </div>}
       {files.length > 0 && <div className="mc-files">{files.map((file, index) =>
         <SelectedFile key={index + ":" + file.name + ":" + file.lastModified} file={file} disabled={busy || disabled} onRemove={() => {
           setFiles(current => current.filter((_, i) => index !== i)); requestId.current = null; setError("");
@@ -215,7 +221,7 @@ export function MessageComposer({ participants, departments, context, thread = f
             {candidates.map((person, index) => <button type="button" role="option" aria-selected={index === option} id={listId + "-" + index} key={person.id}
               tabIndex={-1} onPointerDown={event => event.preventDefault()} onClick={() => choose(person)}>
               <span className="ws-avatar" data-color={person.avatar} aria-hidden="true">{person.name.slice(0, 1)}</span>
-              <strong>{person.name}</strong><small>{departments.find(item => item.id === person.departmentId)?.name ?? "소속 미지정"}</small>
+              <strong>{person.name}</strong><small>{employeeDetail(person, participants, departments)}</small>
             </button>)}
           </div>
           {candidates.length === 0 && <p role="status">일치하는 대화 참여자가 없습니다.</p>}

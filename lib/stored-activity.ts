@@ -1,0 +1,80 @@
+import type { ActivityData } from "./activity";
+import { isCalendarDate } from "./calendar";
+import { TASK_PRIORITIES, TASK_STATUSES } from "./task-types";
+
+type Row = Record<string, unknown>;
+
+export class StoredActivityError extends Error {
+  constructor() {
+    super("저장된 활동 데이터의 형식을 확인할 수 없습니다. 기존 데이터는 유지됩니다. 다시 시도하거나 다른 브라우저 프로필에서 데모를 열어 주세요.");
+  }
+}
+const string = (value: unknown): value is string => typeof value === "string";
+const id = (value: unknown): value is string => string(value) && value.length > 0;
+const ids = (value: unknown): value is string[] => Array.isArray(value) && value.every(id);
+const instant = (value: unknown): value is string => string(value) && Number.isFinite(Date.parse(value));
+const date = (value: unknown) => string(value) && isCalendarDate(value);
+const object = (value: unknown): value is Row => value !== null && typeof value === "object" && !Array.isArray(value);
+const optional = (value: unknown, valid: (v: unknown) => boolean) => value == null || valid(value);
+
+function records(value: unknown, valid: (row: Row) => boolean): boolean {
+  if (!Array.isArray(value)) return false;
+  const seen = new Set<string>();
+  return value.every(row => {
+    if (!object(row) || !id(row.id) || seen.has(row.id)) return false;
+    seen.add(row.id);
+    return valid(row);
+  });
+}
+
+function conversation(row: Row) {
+  if (!string(row.title)) return false;
+  if (row.kind === "department") return id(row.departmentId);
+  if (row.kind !== "group" && row.kind !== "dm") return false;
+  if (!ids(row.memberIds) || new Set(row.memberIds).size !== row.memberIds.length) return false;
+  return row.kind === "dm" ? row.memberIds.length === 2 : row.memberIds.length >= 2;
+}
+
+function message(row: Row) {
+  return id(row.conversationId) && id(row.authorId) && string(row.body) && instant(row.createdAt) && ids(row.readBy)
+    && optional(row.editedAt, instant) && optional(row.deletedAt, instant) && optional(row.mentionIds, ids)
+    && optional(row.threadRootId, id) && optional(row.replyToId, id)
+    && optional(row.attachments, value => records(value, file => string(file.name) && string(file.type)
+      && typeof file.size === "number" && Number.isSafeInteger(file.size) && file.size >= 0))
+    && optional(row.reactions, value => Array.isArray(value) && value.every(reaction =>
+      object(reaction) && id(reaction.employeeId) && string(reaction.emoji)));
+}
+
+function task(row: Row) {
+  return string(row.title) && string(row.body) && id(row.requesterId) && id(row.assigneeId)
+    && id(row.assignedDepartmentId) && instant(row.createdAt) && instant(row.updatedAt) && date(row.dueDate)
+    && TASK_STATUSES.some(status => status === row.status) && TASK_PRIORITIES.some(priority => priority === row.priority)
+    && typeof row.progress === "number" && Number.isInteger(row.progress) && row.progress >= 0 && row.progress <= 100
+    && (row.status !== "대기" || row.progress === 0) && (row.status !== "완료" || row.progress === 100)
+    && optional(row.sourceMessageId, id);
+}
+
+function event(row: Row) {
+  const visible = row.scope === "company" || (row.scope === "department" && id(row.departmentId))
+    || (row.scope === "personal" && id(row.ownerId));
+  return visible && string(row.title) && optional(row.location, string) && optional(row.description, string)
+    && instant(row.startAt) && instant(row.endAt) && Date.parse(row.startAt) < Date.parse(row.endAt);
+}
+
+function notification(row: Row) {
+  return id(row.recipientId) && instant(row.createdAt) && (row.checkedAt === null || instant(row.checkedAt));
+}
+
+export function storedActivity(value: unknown): ActivityData {
+  const valid = object(value)
+    && records(value.conversations, conversation) && records(value.messages, message) && records(value.tasks, task)
+    && records(value.events, event)
+    && records(value.notices, row => string(row.title) && string(row.body) && id(row.authorId)
+      && typeof row.pinned === "boolean" && instant(row.createdAt) && optional(row.updatedAt, instant))
+    && optional(value.workLogs, items => records(items, row => id(row.authorId) && date(row.workDate)
+      && string(row.todayWork) && string(row.issues) && string(row.nextPlan) && instant(row.createdAt) && instant(row.updatedAt)))
+    && optional(value.messageNotifications, items => records(items, row => notification(row) && id(row.messageId) && id(row.conversationId)))
+    && optional(value.taskNotifications, items => records(items, row => notification(row) && id(row.taskId)));
+  if (!valid) throw new StoredActivityError();
+  return value as unknown as ActivityData;
+}

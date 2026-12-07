@@ -69,7 +69,7 @@ export function Dashboard({ workspace, onProfile }: { workspace: WorkspaceSnapsh
 
       <nav className="db-metrics" aria-label="업무 및 메시지 요약">
         {metrics.map(({ name, value, unit, href, icon: Icon, color }) => (
-          <a key={name} href={href} aria-label={`${name} ${value}${unit}`}>
+          <a key={name} href={href}>
             <span className="db-metric-icon" data-color={color}><Icon size={20} strokeWidth={1.8} aria-hidden="true" /></span>
             <span className="db-metric-value">
               <span className="db-metric-label">{name}</span>

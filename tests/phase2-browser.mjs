@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { exerciseBrowser, launchBrowser, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const historicalSales = '견적서의 장비 구성과 납기 안내를 같은 버전으로 맞췄습니다.';
 const historicalRental = '3번 랙의 무선 수신기 네 대를 점검하고 안테나 케이블까지 묶어 두었습니다.';
@@ -33,6 +33,19 @@ async function expectMessage(page, id, body) {
   await page.locator(`article[data-message-id="${id}"]:visible`).getByText(body, { exact: true }).waitFor();
 }
 
+export async function transferSalesEmployee(page) {
+  const main = page.getByRole('main');
+  const nav = page.getByRole('navigation', { name: '메인 메뉴' });
+  await nav.getByRole('link', { name: '관리자' }).click();
+  await main.getByRole('button', { name: '한서윤 계정 수정' }).click();
+  const editor = page.getByRole('dialog', { name: '직원 계정 수정' });
+  await editor.getByRole('combobox', { name: '부서', exact: true }).selectOption({ label: '렌탈팀' });
+  await editor.getByRole('combobox', { name: '직급', exact: true }).selectOption({ label: '과장' });
+  await editor.getByRole('button', { name: '저장', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await main.getByRole('row', { name: /한서윤.*렌탈팀.*과장/ }).waitFor();
+}
+
 async function transfer(page) {
   await page.goto(target);
   await selectAccount(page, '한서윤');
@@ -49,14 +62,7 @@ async function transfer(page) {
   await switchTo(page, '한서윤', '이정민');
   await denied(page, salesDm, privateMessage);
   const nav = page.getByRole('navigation', { name: '메인 메뉴' });
-  await nav.getByRole('link', { name: '관리자' }).click();
-  await main.getByRole('button', { name: '한서윤 계정 수정' }).click();
-  const editor = page.getByRole('dialog', { name: '직원 계정 수정' });
-  await editor.getByRole('combobox', { name: '부서', exact: true }).selectOption({ label: '렌탈팀' });
-  await editor.getByRole('combobox', { name: '직급', exact: true }).selectOption({ label: '과장' });
-  await editor.getByRole('button', { name: '저장', exact: true }).click();
-  await editor.waitFor({ state: 'hidden' });
-  await main.getByRole('row', { name: /한서윤.*렌탈팀.*과장/ }).waitFor();
+  await transferSalesEmployee(page);
   await switchTo(page, '이정민', '한서윤');
   await main.getByRole('link', { name: '읽지 않은 메시지 5개' }).waitFor();
   assert.equal(await nav.getByRole('link', { name: '관리자' }).count(), 0);
@@ -167,17 +173,9 @@ async function mobileOrganization(page) {
   await main.getByText(/^(개인|부서|전사) 일정$/).waitFor();
 }
 
-const browser = await launchBrowser();
 const scenarios = [
   ['영업→렌탈 인사이동, 계정 전환, 이전 주소 차단·과거 이력·기존 업무 보존', { viewport: { width: 1440, height: 900 } }, transfer],
   ['관리자 부서·직책·계정·역할 권한 편집 및 부서 한정 관리', { viewport: { width: 1280, height: 850 } }, administration],
   ['모바일 업무 지표·직원 검색·DM·홈 일정 이동', devices['Pixel 7'], mobileOrganization],
 ];
-try {
-  for (const [name, options, scenario] of scenarios) {
-    try { await exerciseBrowser(browser, name, options, scenario); }
-    catch (error) { console.error(`✗ ${name}`, error); process.exitCode = 1; }
-  }
-} finally {
-  await browser.close();
-}
+await runBrowserScenarios(import.meta.url, scenarios);

@@ -350,6 +350,7 @@
 }
 
 @media (max-width: 800px) {
+  .ak-search > input, .ak-department > select, .ak-clear { min-height: 44px; }
   .ak-header-inner, .ak-footer > div { width: calc(100% - 40px); }
   .ak-header-inner { min-height: 60px; }
   .ak-brand { gap: 10px; }

@@ -10,6 +10,7 @@ import {
 } from "./workspace-data";
 
 import { activityForAccount, createActivityData, seoulDate, type ActivityData } from "./activity";
+import { storedActivity, StoredActivityError } from "./stored-activity";
 import { addSeedNotifications, monthlySeedEvents, seedMessageAttachments, seedWorkLogs } from "./activity-seed";
 import {
   addNotice, changeNotice, changedShortcut, emptyShortcuts, publicShortcuts,
@@ -71,7 +72,7 @@ function migrateConfiguration(previous: Omit<Configuration, "schemaVersion" | "s
 }
 
 function storageError(cause: unknown): Error {
-  const name = cause instanceof Error ? cause.name : "";
+  const name = typeof cause === "object" && cause !== null && "name" in cause ? cause.name : "";
   if (name === "QuotaExceededError") {
     return new Error("브라우저 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.");
   }
@@ -80,6 +81,9 @@ function storageError(cause: unknown): Error {
   }
   if (name === "SecurityError" || name === "InvalidStateError") {
     return new Error("이 브라우저에서 사이트 저장소에 접근할 수 없습니다. 사이트 데이터 설정을 확인해 주세요.");
+  }
+  if (name === "NotFoundError") {
+    return new Error("저장된 데모 데이터 구성을 찾을 수 없습니다. 기존 데이터는 유지됩니다. 다른 브라우저 프로필에서 데모를 열 수 있습니다.");
   }
   return new Error("데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.");
 }
@@ -105,14 +109,15 @@ function migrateShortcuts(configuration: Configuration): Configuration {
   return { ...configuration, roles, shortcuts: configuration.shortcuts ?? emptyShortcuts() };
 }
 
-function migrateStoredActivity(tx: IDBTransaction) {
+function migrateStoredActivity(tx: IDBTransaction, fail: (cause: unknown) => void) {
   const store = tx.objectStore("activity");
   const config = tx.objectStore("configuration").get("workspace");
   const employees = tx.objectStore("employees").getAll() as IDBRequest<StoredEmployee[]>;
   const previous = store.get("workspace");
   previous.onsuccess = () => {
     try {
-      const data: ActivityData = previous.result.value;
+      const data = storedActivity(previous.result?.value);
+      validateData(config.result, employees.result);
       const demoDate = seoulDate(new Date(config.result.seededAt));
       if (data.workLogs === undefined) {
         const ids = new Set(employees.result.map(person => person.id));
@@ -125,69 +130,85 @@ function migrateStoredActivity(tx: IDBTransaction) {
       addSeedNotifications(data, employees.result);
       tx.objectStore("configuration").put(migrateShortcuts(config.result));
       store.put({ id: "workspace", value: data });
-    } catch {
-      tx.abort();
+    } catch (cause) {
+      fail(cause);
     }
   };
 }
 
-function openDatabase(): Promise<IDBDatabase> {
+function openDatabase(existingOnly = false): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let request: IDBOpenDBRequest;
     try {
-      request = window.indexedDB.open(DATABASE, DATABASE_VERSION);
+      request = existingOnly ? window.indexedDB.open(DATABASE) : window.indexedDB.open(DATABASE, DATABASE_VERSION);
     } catch (cause) {
       reject(storageError(cause));
       return;
     }
     let blocked = false;
+    let migrationError: Error | undefined;
     request.onblocked = () => {
       blocked = true;
       reject(new Error("다른 탭에서 이전 버전의 데모를 사용 중입니다. 해당 탭을 닫고 다시 시도해 주세요."));
     };
     request.onupgradeneeded = (event) => {
       const tx = request.transaction!;
-      if (blocked) {
+      if (blocked || existingOnly) {
         tx.abort();
         return;
       }
-      const db = request.result;
-      if (event.oldVersion < 3) db.createObjectStore(BLOBS, { keyPath: "id" });
-      // v2/v3의 메시지, 업무, 첨부 Blob과 세션은 보존하고 누락된 일지 데이터만 보강한다.
-      if (event.oldVersion >= 2) {
-        migrateStoredActivity(tx);
-        return;
-      }
-      db.createObjectStore("activity", { keyPath: "id" });
-      if (event.oldVersion === 0) {
-        const config = db.createObjectStore("configuration", { keyPath: "id" });
-        const employees = db.createObjectStore("employees", { keyPath: "id" });
-        const seed = createDemoData();
-        config.add(seed.configuration);
-        for (const employee of seed.employees) employees.add(employee);
-        putInitialActivity(tx, seed.configuration.seededAt, seed.employees);
-        return;
-      }
-      // v1의 가상 세션 세대, 직원·프로필 및 조직 ID를 유지한 상태에서 권한과 활동을 추가한다.
-      const config = tx.objectStore("configuration");
-      const read = config.get("workspace");
-      const employees = tx.objectStore("employees").getAll();
-      employees.onsuccess = () => {
-        try {
-          const next = migrateShortcuts(migrateConfiguration(read.result));
-          validateData(next, employees.result);
-          config.put(next);
-          putInitialActivity(tx, next.seededAt, employees.result);
-        } catch {
-          tx.abort();
-        }
+      const fail = (cause: unknown) => {
+        // 이전 버전은 이관이 완료될 때까지 활동 복구용 초기화 대상으로 취급하지 않는다.
+        migrationError = cause instanceof Error && !(cause instanceof DOMException)
+          ? new Error(cause.message) : storageError(cause);
+        tx.abort();
       };
+      try {
+        const db = request.result;
+        if (event.oldVersion < 3) db.createObjectStore(BLOBS, { keyPath: "id" });
+        // 기존 업무·메시지·첨부·세션을 보존하면서 구버전에서 누락된 시연 데이터만 보강한다.
+        if (event.oldVersion >= 2) {
+          migrateStoredActivity(tx, fail);
+          return;
+        }
+        db.createObjectStore("activity", { keyPath: "id" });
+        if (event.oldVersion === 0) {
+          const config = db.createObjectStore("configuration", { keyPath: "id" });
+          const employees = db.createObjectStore("employees", { keyPath: "id" });
+          const seed = createDemoData();
+          config.add(seed.configuration);
+          for (const employee of seed.employees) employees.add(employee);
+          putInitialActivity(tx, seed.configuration.seededAt, seed.employees);
+          return;
+        }
+        // v1의 가상 세션 세대, 직원·프로필 및 조직 ID를 유지한 상태에서 권한과 활동을 추가한다.
+        const config = tx.objectStore("configuration");
+        const read = config.get("workspace");
+        const employees = tx.objectStore("employees").getAll();
+        employees.onsuccess = () => {
+          try {
+            const next = migrateShortcuts(migrateConfiguration(read.result));
+            validateData(next, employees.result);
+            config.put(next);
+            putInitialActivity(tx, next.seededAt, employees.result);
+          } catch (cause) {
+            fail(cause);
+          }
+        };
+      } catch (cause) {
+        fail(cause);
+      }
     };
-    request.onerror = () => reject(storageError(request.error));
+    request.onerror = () => reject(migrationError ?? storageError(request.error));
     request.onsuccess = () => {
       const db = request.result;
       if (blocked) {
         db.close();
+        return;
+      }
+      if (existingOnly && db.version !== DATABASE_VERSION) {
+        db.close();
+        reject(new Error("현재 버전의 데모 저장소를 확인할 수 없습니다."));
         return;
       }
       db.onversionchange = () => db.close();
@@ -197,14 +218,18 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 function isCatalog(value: unknown): value is CatalogEntry[] {
-  return Array.isArray(value) && value.every(entry =>
-    entry && typeof entry.id === "string" && typeof entry.name === "string",
-  );
+  const seen = new Set<string>();
+  return Array.isArray(value) && value.every(entry => {
+    if (!entry || typeof entry.id !== "string" || !entry.id || typeof entry.name !== "string" || seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
+  });
 }
 
 function validateData(configuration: Configuration | undefined, employees: StoredEmployee[]): DemoData {
   if (!configuration || configuration.schemaVersion !== 2 || configuration.seedVersion !== 2 ||
-      typeof configuration.generation !== "string" ||
+      typeof configuration.generation !== "string" || !configuration.generation ||
+      typeof configuration.seededAt !== "string" || !Number.isFinite(Date.parse(configuration.seededAt)) ||
       !isCatalog(configuration.roles) || !configuration.roles.every(role => Array.isArray(role.grants)) ||
       !isCatalog(configuration.departments) || !isCatalog(configuration.ranks) || !isCatalog(configuration.positions)) {
     throw new Error("저장된 데모 구성을 읽을 수 없습니다. 이 버전과 호환되는지 확인해 주세요.");
@@ -223,40 +248,49 @@ function validateData(configuration: Configuration | undefined, employees: Store
 }
 
 // 각 명령은 같은 트랜잭션 안에서 최신 계정·권한을 확인하고 레코드를 변경한다.
-async function withWorkspace<T>(
+async function withStoredWorkspace<T>(
   mode: IDBTransactionMode,
-  run: (data: WorkspaceData, tx: IDBTransaction) => T,
+  run: (data: DemoData, tx: IDBTransaction, savedActivity: unknown) => T,
+  readActivity = true,
 ): Promise<T> {
-  const db = await openDatabase();
+  const db = await openDatabase(!readActivity);
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORES, mode);
+      const tx = db.transaction(readActivity || mode === "readwrite" ? STORES : ["configuration", "employees"], mode);
       const config = tx.objectStore("configuration").get("workspace");
       const people = tx.objectStore("employees").getAll();
-      const activity = tx.objectStore("activity").get("workspace");
+      const activity = readActivity ? tx.objectStore("activity").get("workspace") : null;
       let result: T;
       let commandError: unknown;
       let completedReads = 0;
       const ready = () => {
         completedReads += 1;
-        if (completedReads !== 3) return;
+        if (completedReads !== (activity ? 3 : 2)) return;
         try {
-          if (!activity.result?.value) throw new Error("저장된 활동 데이터를 읽을 수 없습니다.");
-          result = run({ ...validateData(config.result, people.result), activity: activity.result.value }, tx);
+          result = run(validateData(config.result, people.result), tx, activity?.result?.value);
         } catch (cause) {
-          commandError = cause;
+          commandError = cause instanceof DOMException ? storageError(cause) : cause;
           tx.abort();
         }
       };
       config.onsuccess = ready;
       people.onsuccess = ready;
-      activity.onsuccess = ready;
+      if (activity) activity.onsuccess = ready;
       tx.oncomplete = () => resolve(result);
       tx.onabort = () => reject(commandError ?? storageError(tx.error));
     });
+  } catch (cause) {
+    throw cause instanceof DOMException ? storageError(cause) : cause;
   } finally {
     db.close();
   }
+}
+
+function withWorkspace<T>(
+  mode: IDBTransactionMode, run: (data: WorkspaceData, tx: IDBTransaction) => T,
+): Promise<T> {
+  return withStoredWorkspace(mode, (data, tx, savedActivity) =>
+    run({ ...data, activity: storedActivity(savedActivity) }, tx));
 }
 
 interface Session {
@@ -359,19 +393,27 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   });
 }
 
+let sessionChange = 0;
+
 export async function signIn(id: string): Promise<WorkspaceSnapshot> {
-  await withWorkspace("readwrite", data => {
+  const change = ++sessionChange;
+  const nextSession = await withWorkspace("readonly", data => {
     if (!data.employees.some(person => person.id === id && person.active)) {
       throw new Error("선택한 계정으로 로그인할 수 없습니다. 활성 계정을 선택해 주세요.");
     }
-    setSession({ employeeId: id, generation: data.configuration.generation });
+    return { employeeId: id, generation: data.configuration.generation };
   });
-  publishChange();
+  // 조회 트랜잭션이 실패하거나 그 사이 로그아웃한 경우 이전 요청이 계정을 바꾸지 않는다.
+  if (change === sessionChange) {
+    setSession(nextSession);
+    publishChange();
+  }
   return loadWorkspace();
 }
 
 export async function signOut(): Promise<WorkspaceSnapshot> {
-  await withWorkspace("readwrite", () => setSession(null));
+  ++sessionChange;
+  setSession(null);
   publishChange();
   return loadWorkspace();
 }
@@ -391,8 +433,22 @@ export async function updateProfile(
   return loadWorkspace();
 }
 
+export async function getRecoveryAccount(error: unknown): Promise<string | null> {
+  if (!(error instanceof StoredActivityError)) return null;
+  try {
+    return await withStoredWorkspace("readonly", data => {
+      const actor = activeEmployee(data);
+      const scopes = availableScopes(actor, data.configuration.roles);
+      return actor && scopes["workspace.reset"] === null ? actor.id : null;
+    }, false);
+  } catch {
+    return null;
+  }
+}
+
 export async function resetDemo(actorId: string): Promise<WorkspaceSnapshot> {
-  const formerGeneration = await withWorkspace("readwrite", (data, tx) => {
+  // 손상된 활동을 교체할 때도 유효한 조직 데이터에서 현재 세션과 초기화 권한을 검증한다.
+  const formerGeneration = await withStoredWorkspace("readwrite", (data, tx) => {
     const actor = requireActor(data, actorId);
     assertPermission(availableScopes(actor, data.configuration.roles), "workspace.reset", null);
     const seed = createDemoData();
@@ -403,8 +459,12 @@ export async function resetDemo(actorId: string): Promise<WorkspaceSnapshot> {
     tx.objectStore(BLOBS).clear();
     putInitialActivity(tx, seed.configuration.seededAt, seed.employees);
     return data.configuration.generation;
-  });
-  if (session()?.generation === formerGeneration) setSession(null);
+  }, false);
+  try {
+    if (session()?.generation === formerGeneration) setSession(null);
+  } catch {
+    // 이전 세대의 포인터는 이미 무효다. 다른 탭의 캐시를 계속 갱신한다.
+  }
   publishChange();
   return loadWorkspace();
 }

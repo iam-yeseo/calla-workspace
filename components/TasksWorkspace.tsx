@@ -247,8 +247,8 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
       <section className="tk-list-side" ref={list} tabIndex={-1} aria-label="업무 목록">
         <nav className="tk-scopes" aria-label="업무 목록 선택">
           {(Object.keys(scopes) as Scope[]).map(value=><a key={value} href={listHref({...filters,scope:value})}
-            aria-current={scope===value?"page":undefined} aria-label={scopes[value]}>
-            {scopes[value]}<span aria-hidden="true">{inScope[value].length}</span>
+            aria-current={scope===value?"page":undefined}>
+            {scopes[value]}{" "}<span>{inScope[value].length}건</span>
           </a>)}
         </nav>
         {employee && <div className="tk-person-filter"><span>{employee.name} 관련 업무</span>

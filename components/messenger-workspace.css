@@ -77,6 +77,7 @@
 .ms-workspace .ms-welcome h2 { margin: 18px 0 4px; font-size: 22px; letter-spacing: -.04em; font-weight: 680; }
 .ms-welcome p { color: var(--muted); font-size: 14px; word-break: keep-all; }
 .ms-pane-header { border-bottom: 1px solid var(--border); min-width: 0; }
+.ms-pane-top { flex: none; min-width: 0; }
 .ms-workspace .ms-pane-header h2 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; letter-spacing: -.035em; }
 .ms-room-title { display: grid; min-width: 0; gap: 2px; }
 .ms-room-title small, .ms-header-secondary { color: var(--muted); font-size: 12px; }
@@ -140,7 +141,7 @@
   .ms-workspace, .ms-workspace[data-screen="thread"] {
     grid-template-columns: minmax(0, 1fr);
     height: calc(100vh - 122px - env(safe-area-inset-bottom));
-    height: calc(100dvh - 122px - env(safe-area-inset-bottom));
+    height: calc(min(100dvh, var(--ms-visible-height, 100dvh)) - 122px - env(safe-area-inset-bottom));
   }
   .ms-sidebar { border-right: 0; }
   .ms-workspace .ms-tool, .ms-create-modes button { min-height: 44px; }
@@ -149,12 +150,18 @@
   .ms-workspace .ms-thread-close, .ms-welcome { display: none; }
   .ms-workspace:not([data-screen="list"]) .ms-sidebar, .ms-workspace[data-screen="thread"] .ms-conversation { display: none; }
   .ms-pane-header { gap: 5px; min-height: 58px; padding: 5px 8px; }
+  .ms-room-title h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .ms-thread { border-left: 0; }
   .ms-header-secondary { margin-left: auto; margin-right: 8px; }
   .ms-side-header { padding: 8px 16px; min-height: 60px; }
   .ms-search-link, .ms-list-filters a, .ms-list-filters select, .ms-result-back, .ms-person-filter a { min-height: 44px; }
+  .ms-list-filters a, .ms-person-filter a { min-width: 44px; }
   .ms-category { padding-top: 8px; }
   .ms-search-content { padding: 14px; }
   .ms-feed { padding: 8px 6px; }
   .ms-create { padding: 16px; }
 }
+.ms-workspace[data-compact="true"] .ms-feed { padding-block: 3px; }
+.ms-workspace[data-compact="true"] .ms-pane-top:has(.ms-result-back) { display: flex; border-bottom: 1px solid var(--border); }
+.ms-workspace[data-compact="true"] .ms-pane-top:has(.ms-result-back) .ms-pane-header { flex: 1; border: 0; }
+.ms-workspace[data-compact="true"] .ms-result-back { flex-direction: column; justify-content: center; gap: 0; padding-inline: 6px; }

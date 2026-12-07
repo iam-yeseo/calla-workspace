@@ -9,7 +9,7 @@ import { Dialog } from "../components/Dialog";
 import { ProfileSettings } from "../components/ProfileSettings";
 import { WorkspaceShell } from "../components/WorkspaceShell";
 import {
-  loadWorkspace, resetDemo, signIn, signOut, subscribeWorkspace, updateProfile,
+  getRecoveryAccount, loadWorkspace, resetDemo, signIn, signOut, subscribeWorkspace, updateProfile,
   type WorkspaceSnapshot,
 } from "../lib/workspace";
 
@@ -23,16 +23,19 @@ function errorMessage(error: unknown) {
 export default function Home() {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [recoveryAccount, setRecoveryAccount] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [resetError, setResetError] = useState("");
   const [resetting, setResetting] = useState(false);
   const userId = useRef<string | null | undefined>(undefined);
   const revision = useRef(0);
+  const focusLogin = useRef(false);
 
   const accept = useCallback((next: WorkspaceSnapshot) => {
     const nextId = next.current?.id ?? null;
     if (userId.current !== undefined && userId.current !== nextId) {
+      focusLogin.current = nextId === null;
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       setPanel(null);
       setResetError("");
@@ -40,11 +43,23 @@ export default function Home() {
     }
     userId.current = nextId;
     setWorkspace(next);
+    setRecoveryAccount(null);
     setLoadError("");
   }, []);
 
+  const activeId = workspace?.current?.id;
+  useEffect(() => {
+    if (activeId) return;
+    document.title = workspace ? "데모 계정 선택 · Work OS" : "Work OS · 사내 워크스페이스";
+    if (workspace && focusLogin.current) {
+      document.getElementById("login-welcome")?.focus();
+      focusLogin.current = false;
+    }
+  }, [workspace, activeId]);
+
   const reload = useCallback(async () => {
     const version = ++revision.current;
+    setRecoveryAccount(null);
     try {
       const next = await loadWorkspace();
       if (version === revision.current) accept(next);
@@ -53,6 +68,8 @@ export default function Home() {
         setLoadError(errorMessage(error));
         setPanel(null);
         setWorkspace(null);
+        const id = await getRecoveryAccount(error);
+        if (version === revision.current) setRecoveryAccount(id);
       }
     }
   }, [accept]);
@@ -89,32 +106,59 @@ export default function Home() {
     setPanel(null);
   }
 
-  if (!workspace) return (
+  async function confirmReset() {
+    const actorId = workspace?.current?.id ?? recoveryAccount;
+    if (resetting || !actorId) return;
+    focusLogin.current = true;
+    setResetting(true);
+    setResetError("");
+    try {
+      await apply(resetDemo(actorId));
+      setPanel(null);
+    }
+    catch (err) { focusLogin.current = false; setResetError(errorMessage(err)); }
+    finally { setResetting(false); }
+  }
+
+  function openReset() {
+    setResetError("");
+    setPanel("reset");
+  }
+
+  const resetDialog = panel === "reset" && (
+    <Dialog title="데모 초기화" onClose={() => { if (!resetting) setPanel(null); }}>
+      <div className="reset-body">
+        <p>이 브라우저에서 보낸 메시지·첨부, 업무·업무일지, 공지·알림과 변경한 직원·권한·프로필·바로가기 설정을 지우고 모든 데모 데이터를 처음 상태로 복원합니다. 초기화 후 계정 선택 화면으로 이동합니다.</p>
+        {resetError && <p className="form-error" role="alert">{resetError}</p>}
+        <div className="dialog-buttons">
+          <button className="quiet-button" disabled={resetting} onClick={() => setPanel(null)}>취소</button>
+          <button className="danger-button" disabled={resetting} onClick={() => void confirmReset()}>
+            {resetting ? "초기화 중…" : "초기화하기"}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+
+  if (!workspace) return <>
     <main className="load-state">
       <Brand />
       <p role={loadError ? "alert" : "status"}>{loadError || "워크스페이스를 불러오는 중입니다…"}</p>
       {loadError && <button className="primary-button" onClick={()=>{setLoadError("");void reload();}}>다시 시도</button>}
+      {loadError && recoveryAccount && <button className="quiet-button" onClick={openReset}>데모 초기화</button>}
     </main>
-  );
+    {resetDialog}
+  </>;
 
   const employee = workspace.current;
   if (!employee) return <AccountPicker workspace={workspace} onSelect={selectAccount} />;
-
-  async function confirmReset() {
-    if (resetting || !employee) return;
-    setResetting(true);
-    setResetError("");
-    try { await apply(resetDemo(employee.id)); }
-    catch (err) { setResetError(errorMessage(err)); }
-    finally { setResetting(false); }
-  }
 
   return (
     <>
       <WorkspaceShell key={employee.id} workspace={workspace}
         onProfile={()=>setPanel("profile")} onSwitch={()=>setPanel("switch")}
         onLogout={()=>{void apply(signOut()).catch(error=>setFeedback({message:errorMessage(error),error:true}));}}
-        onReset={()=>{setResetError("");setPanel("reset");}} />
+        onReset={openReset} />
       {panel === "switch" && <Dialog title="계정 전환" onClose={()=>setPanel(null)}>
         <AccountPicker workspace={workspace} mode="switch" onSelect={selectAccount} onCancel={()=>setPanel(null)} />
       </Dialog>}
@@ -126,13 +170,7 @@ export default function Home() {
             setFeedback({message:"프로필을 저장했습니다."});
           }} />
       </Dialog>}
-      {panel === "reset" && <Dialog title="데모 초기화" onClose={()=>{if(!resetting)setPanel(null);}}>
-        <div className="reset-body">
-          <p>이 브라우저에서 보낸 메시지·첨부, 업무·업무일지와 변경한 직원·권한·프로필을 지우고 모든 데모 데이터를 처음 상태로 복원합니다. 초기화 후 계정 선택 화면으로 이동합니다.</p>
-          {resetError && <p className="form-error" role="alert">{resetError}</p>}
-          <div className="dialog-buttons"><button className="quiet-button" disabled={resetting} onClick={()=>setPanel(null)}>취소</button><button className="danger-button" disabled={resetting} onClick={()=>void confirmReset()}>{resetting ? "초기화 중…" : "초기화하기"}</button></div>
-        </div>
-      </Dialog>}
+      {resetDialog}
       {feedback && !panel && <div className={feedback.error?"global-notice error":"global-notice"}><span role={feedback.error?"alert":"status"}>{feedback.message}</span><button className="icon-control" aria-label="알림 닫기" onClick={()=>setFeedback(null)}><X size={16}/></button></div>}
     </>
   );

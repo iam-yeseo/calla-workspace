@@ -96,7 +96,7 @@
   .adm-heading { margin-bottom: 12px; }
   .adm-shell, .adm-section { min-width: 0; }
   .adm-tabs { flex-wrap: wrap; gap: 0; align-items: stretch; }
-  .adm-tabs button { justify-content: center; min-height: 44px; padding: 8px; white-space: nowrap; font-size: 13px; }
+  .adm-tabs button { justify-content: center; min-width: 44px; min-height: 44px; padding: 8px; white-space: nowrap; font-size: 13px; }
   .adm-tabs button svg { display: none; }
   .adm-section { margin-top: 21px; }
   .adm-workspace .adm-primary, .adm-workspace .adm-secondary, .adm-workspace .adm-icon, .adm-fields input, .adm-fields select,

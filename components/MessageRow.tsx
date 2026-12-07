@@ -4,9 +4,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { CheckCheck, ClipboardCheck, FileText, ImageOff, Link2, ListTree, MessageSquare, MoreHorizontal, PencilLine, Reply, SmilePlus, Trash2 } from "lucide-react";
 import type { VisibleMessage } from "../lib/activity";
 import { isPreviewableImage, REACTION_EMOJIS, type AttachmentMeta } from "../lib/messenger-types";
-import type { Employee, WorkspaceSnapshot } from "../lib/workspace";
+import type { CatalogEntry, Employee, WorkspaceSnapshot } from "../lib/workspace";
 import { Dialog } from "./Dialog";
 import { attachmentDescription } from "./attachment-format";
+import { employeeDetail } from "./messenger-employee-label";
 import "./message-controls.css";
 
 interface RowProps {
@@ -32,15 +33,17 @@ const emojiLabels: Record<string, string> = {
   "👍": "좋아요", "❤️": "하트", "✅": "확인", "🎉": "축하", "👀": "살펴볼게요", "🙏": "감사해요",
 };
 
-function messageText(message: VisibleMessage, employees: Employee[]) {
-  const names = new Set(employees.filter(person => message.mentionIds.includes(person.id)).map(person => person.name));
-  if (names.size === 0) return message.body;
+function messageText(message: VisibleMessage, employees: Employee[], departments: CatalogEntry[]) {
+  const recipients = employees.filter(person => message.mentionIds.includes(person.id));
+  if (!recipients.length) return message.body;
   const runs: ReactNode[] = [];
   let last = 0;
   for (const match of message.body.matchAll(/@([\p{L}\p{M}\p{N}_-]+)/gu)) {
-    if (!names.has(match[1])) continue;
+    const mentioned = recipients.filter(person => person.name === match[1]);
+    if (!mentioned.length) continue;
     runs.push(message.body.slice(last, match.index));
-    runs.push(<span className="mr-mention" key={match.index}>{match[0]}</span>);
+    const detail = mentioned.map(person => person.name + " · " + employeeDetail(person, employees, departments)).join(", ");
+    runs.push(<span className="mr-mention" key={match.index} title={detail}>{match[0]}</span>);
     last = match.index + match[0].length;
   }
   runs.push(message.body.slice(last));
@@ -177,12 +180,13 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
         {!deleted && message.editedAt && <small>수정됨</small>}</div>
       {deleted ? <p className="mr-deleted">삭제된 메시지</p> : <>
         {replyTo && <div className="mr-quote"><Reply size={13} /><span>{replyTo.deletedAt ? "삭제된 메시지" : replyTo.body || "첨부 메시지"}</span></div>}
-        {message.body && <p className="mr-body">{messageText(message, workspace.employees)}</p>}
+        {message.body && <p className="mr-body">{messageText(message, workspace.employees, workspace.departments)}</p>}
         {message.attachments.length > 0 && <div className="mr-attachments">{message.attachments.map(item =>
           <Attachment key={item.id} item={item} actorId={current.id} messageId={message.id} load={onAttachment} />)}</div>}
         {reactionCounts.size > 0 && <div className="mr-reactions">{[...reactionCounts].map(([emoji, count]) =>
-          <button type="button" key={emoji} aria-label={emoji + " 반응 " + count + "명 · " + (emojiLabels[emoji] ?? emoji)} aria-pressed={selected(emoji)}
-            disabled={pending} onClick={() => void react(emoji)}><span aria-hidden="true">{emoji}</span>{count}</button>)}</div>}
+          <button type="button" key={emoji} aria-pressed={selected(emoji)} disabled={pending} onClick={() => void react(emoji)}>
+            <span>{emoji + " " + count + "명"}</span><span className="mr-sr-only"> · {emojiLabels[emoji] ?? emoji} 반응</span>
+          </button>)}</div>}
         {linkedTasks.length > 0 && <div className="mr-tasks">{linkedTasks.map(task =>
           <button type="button" key={task.id} onClick={() => onOpenTask(task.id)}><Link2 size={13} /><span>업무 · {task.title}</span></button>)}</div>}
       </>}

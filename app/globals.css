@@ -3,7 +3,7 @@
 :root{
   color-scheme:light;
   --primary:#5263c9;--primary-hover:#4051b2;--surface:#f5f6f8;--page:#fafaf9;--background:#fff;
-  --border:#e5e7eb;--text:#20232b;--muted:#64748b;
+  --border:#e5e7eb;--text:#20232b;--muted:#58677d;
   --status-wait:#87919f;--status-progress:#5276db;--status-review:#9673cb;--status-complete:#35966e;--status-late:#d15151;
   --avatar-indigo-bg:#e8ecfc;--avatar-indigo-fg:#4859b0;--avatar-teal-bg:#dff1ea;--avatar-teal-fg:#326757;
   --avatar-violet-bg:#eee7fa;--avatar-violet-fg:#7955a3;--avatar-amber-bg:#faecd9;--avatar-amber-fg:#91612d;
@@ -48,7 +48,7 @@ button:disabled{cursor:default}
 .profile-avatar{display:grid;place-items:center;background:var(--av-bg);color:var(--av-fg);width:60px;height:60px;border-radius:50%;font-size:19px;font-weight:720}
 .profile-colors legend,.profile-field{display:block;font-weight:650;margin-bottom:6px}
 .profile-colors>div,.dialog-buttons{display:flex;align-items:center;gap:8px}
-.profile-colors{margin:0 0 20px;border:0;padding:0}
+.profile-colors{min-width:0;margin:0 0 20px;border:0;padding:0}
 .profile-swatch{position:relative;width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
 .profile-swatch input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .profile-swatch span{pointer-events:none;border-radius:50%;width:31px;height:31px;background:var(--av-bg);color:var(--av-fg);display:grid;place-items:center}
@@ -65,5 +65,5 @@ button:disabled{cursor:default}
 .load-state{min-height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding:24px;text-align:center}
 .load-state p{color:var(--muted)}
 .global-notice{position:fixed;z-index:4;right:20px;bottom:22px;display:flex;align-items:center;gap:12px;background:white;box-shadow:0 4px 24px #1220341a;border:1px solid var(--border);border-radius:8px;padding:4px 4px 4px 14px}
-@media(max-width:767px){.global-notice{bottom:calc(76px + env(safe-area-inset-bottom));left:12px;right:12px;justify-content:space-between}.profile-swatch{max-width:calc((100% - 40px)/6)}}
+@media(max-width:767px){.global-notice{bottom:calc(76px + env(safe-area-inset-bottom));left:12px;right:12px;justify-content:space-between}.profile-colors>div{flex-wrap:wrap}.profile-swatch{flex:0 0 44px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}

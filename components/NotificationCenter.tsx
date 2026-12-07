@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bell, Check, ChevronRight, ClipboardList, MessageSquare } from "lucide-react";
 import { openNotification, type WorkspaceSnapshot } from "../lib/workspace";
 import { Unavailable } from "./ActivityWorkspace";
@@ -43,6 +43,21 @@ function OpenNotification({ actorId, id }: { actorId: string; id: string }) {
 
 export function NotificationCenter({ workspace, itemId }: { workspace: WorkspaceSnapshot; itemId?: string }) {
   const { notifications, uncheckedNotificationCount } = workspace.activity;
+  const list = useRef<HTMLElement>(null);
+  const actorId = workspace.current?.id;
+  useEffect(() => {
+    const point = window.history.state?.workOsNotification;
+    if (itemId || !actorId || point?.actorId !== actorId) return;
+    const frame = requestAnimationFrame(() => {
+      const row = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("[data-notification-id]") ?? [])
+        .find(button => button.dataset.notificationId === point.id);
+      if (row) {
+        window.scrollTo(0, point.scroll);
+        row.focus({preventScroll:true});
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [itemId, actorId]);
   if (!workspace.current) return null;
   if (itemId) {
     if (!notifications.some(item => item.id === itemId)) return <Unavailable back="#notifications" label="알림 목록으로" />;
@@ -55,7 +70,7 @@ export function NotificationCenter({ workspace, itemId }: { workspace: Workspace
     if (entries) entries.push(item);
     else days.set(date, [item]);
   }
-  return <section className="nc-page">
+  return <section className="nc-page" ref={list}>
     <header><h1>알림 센터</h1><p>미확인 <strong>{uncheckedNotificationCount}</strong>개</p></header>
     {Array.from(days, ([date, entries]) => <section className="nc-group" key={date}>
       <h2>{date}</h2>
@@ -64,8 +79,11 @@ export function NotificationCenter({ workspace, itemId }: { workspace: Workspace
         const Icon = isTask ? ClipboardList : MessageSquare;
         const owner = workspace.employees.find(person => person.id === item.actorId);
         return <li key={item.id}>
-          <button className="nc-row" type="button" data-unchecked={!item.checkedAt}
-            onClick={() => { window.location.hash = "#notifications/" + encodeURIComponent(item.id); }}>
+          <button className="nc-row" type="button" data-notification-id={item.id} data-unchecked={!item.checkedAt}
+            onClick={() => {
+              window.history.replaceState({...history.state, workOsNotification:{actorId, id:item.id, scroll:window.scrollY}}, "");
+              window.location.hash = "#notifications/" + encodeURIComponent(item.id);
+            }}>
             <span className="nc-icon" data-task={isTask}><Icon size={19} aria-hidden="true" /></span>
             <span className="nc-copy">
               <span className="nc-meta">{isTask ? "업무 요청" : "메시지"}{owner && owner.name !== item.title && <> · {owner.name}</>}</span>

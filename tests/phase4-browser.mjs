@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { exerciseBrowser, launchBrowser, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const dm = '#messenger/dm-sales-tech';
 const today = '2026-12-07';
@@ -71,7 +71,7 @@ async function submitTask(page, { title, body, department, assignee, priority = 
   return { id, path };
 }
 
-async function lifecycle(page) {
+export async function lifecycle(page) {
   await start(page, '한서윤');
   const source = await requestFromDm(page, '별관 공연장 무선 레벨 검토 A-401');
   const title = '별관 랙 송신 레벨 확인 A-402';
@@ -119,7 +119,7 @@ async function lifecycle(page) {
   await page.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
   await switchTo(page, '김도현', '한서윤');
   await go(page, '#tasks');
-  await main.getByRole('link', { name: '내가 요청한 업무', exact: true }).click();
+  await main.getByRole('link', { name: /^내가 요청한 업무 \d+건$/ }).click();
   await main.getByRole('combobox', { name: '상태 필터' }).selectOption({ label: '완료' });
   await main.getByRole('combobox', { name: '우선순위 필터' }).selectOption({ label: '높음' });
   await main.getByRole('combobox', { name: '마감일 필터' }).selectOption({ label: '날짜 지정' });
@@ -142,6 +142,7 @@ async function lifecycle(page) {
   await main.getByRole('link', { name: '취소', exact: true }).click();
   await completed.waitFor();
   assert.equal(new URL(page.url()).hash, filteredList);
+  return { task, source };
 }
 
 async function separatedAccess(page) {
@@ -270,12 +271,4 @@ const scenarios = [
   ['모바일 프로필에서 업무 요청, 배정과 지연 표시, 담당자의 상태 변경', devices['Pixel 7'], mobileProfileRequest],
   ['모바일 일지 작성·수정·이전 조회와 관리자 직접 조회·편집 차단', devices['Pixel 7'], journals],
 ];
-const browser = await launchBrowser();
-try {
-  for (const [name, options, scenario] of scenarios) {
-    try { await exerciseBrowser(browser, name, options, scenario); }
-    catch (error) { console.error(`✗ ${name}`, error); process.exitCode = 1; }
-  }
-} finally {
-  await browser.close();
-}
+await runBrowserScenarios(import.meta.url, scenarios);

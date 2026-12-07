@@ -161,7 +161,7 @@ export function AccountPicker({ workspace, onSelect, mode = "login" }: AccountPi
       </header>
       <main className="ak-main">
         <section className="ak-intro" aria-labelledby="login-welcome">
-          <h1 id="login-welcome">반가워요,<br /><span lang="en">Work OS</span>입니다.</h1>
+          <h1 id="login-welcome" tabIndex={-1}>반가워요,<br /><span lang="en">Work OS</span>입니다.</h1>
           <p>직원 계정을 선택하고 우리 회사의 워크스페이스에 입장하세요.</p>
           <div className="ak-hero-art">
             <Image src={studioCoverUrl} alt="푸른 오디오 믹서의 페이더와 조절 다이얼"

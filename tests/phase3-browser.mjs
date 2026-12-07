@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { exerciseBrowser, launchBrowser, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const channel = 'channel-sales';
 const rootText = '무선 마이크 납품 시연 B-301';
@@ -34,6 +34,10 @@ async function find(page, query) {
 async function threadScenario(page) {
   await page.goto(target);
   await selectAccount(page, '한서윤');
+  await runSalesThread(page);
+}
+
+export async function runSalesThread(page) {
   await go(page, '#messenger');
   await page.getByRole('link').and(page.locator(`a[href="${channelLink}"]`)).click();
   const composer = page.getByRole('textbox', { name: '메시지 작성', exact: true });
@@ -64,7 +68,7 @@ async function threadScenario(page) {
   }
   await received.getByRole('button', { name: '이모지 반응' }).click();
   await received.getByRole('button', { name: /^반응 👍/ }).click();
-  const reaction = received.getByRole('button', { name: /^👍 반응/ });
+  const reaction = received.getByRole('button', { name: /^👍\s+1명.*반응/ });
   await reaction.waitFor();
   assert.equal(await reaction.getAttribute('aria-pressed'), 'true');
   await reaction.click();
@@ -87,7 +91,7 @@ async function threadScenario(page) {
   const receipt = sent.getByText('읽음 1명', { exact: true });
   await receipt.waitFor();
   assert.equal(await receipt.getAttribute('title'), '최민재');
-  assert.equal(await sent.getByRole('button', { name: /^👍 반응/ }).getAttribute('aria-pressed'), 'false');
+  assert.equal(await sent.getByRole('button', { name: /^👍\s+1명.*반응/ }).getAttribute('aria-pressed'), 'false');
   assert.equal(await byId(page, replyId).count(), 0);
   await find(page, 'B-302');
   const result = page.getByRole('region', {name:'메시지 검색'}).getByRole('link').filter({ hasText: replyText });
@@ -118,6 +122,7 @@ async function threadScenario(page) {
   }
   await go(page, handoff);
   await page.getByRole('heading', { name: '이 화면을 열 수 없습니다' }).waitFor();
+  return { rootId, replyId, rootText, replyText };
 }
 
 async function composeAndEdit(page) {
@@ -235,17 +240,9 @@ async function mobileGroup(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
 }
 
-const browser = await launchBrowser();
 const scenarios = [
   ['시나리오 B · 계정 전환, 읽음·답장·반응, 스레드 검색, 원문 권한과 업무 인계', {viewport:{width:1440,height:940}}, threadScenario],
   ['새 DM 생성·재사용, 한글 멘션·줄바꿈·파일 첨부·새로고침·수정·삭제', {viewport:{width:1280,height:880}}, composeAndEdit],
   ['모바일 그룹 초대·대화·스레드·뒤로가기와 비참여자 차단', devices['Pixel 7'], mobileGroup],
 ];
-try {
-  for (const [name, options, scenario] of scenarios) {
-    try { await exerciseBrowser(browser,name,options,scenario); }
-    catch (error) { console.error(`✗ ${name}`,error); process.exitCode=1; }
-  }
-} finally {
-  await browser.close();
-}
+await runBrowserScenarios(import.meta.url, scenarios);

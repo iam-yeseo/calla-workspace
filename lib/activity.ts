@@ -49,7 +49,7 @@ export interface VisibleEvent {
   scope: "personal" | "department" | "company";
 }
 
-type EventRecord = Omit<VisibleEvent, "scope"> & (
+type EventRecord = Omit<VisibleEvent, "scope" | "description" | "location"> & { description?: string; location?: string } & (
   | { scope: "personal"; ownerId: string }
   | { scope: "department"; departmentId: string }
   | { scope: "company" }
@@ -234,7 +234,7 @@ export function activityForAccount(
     if (event.scope === "department") return event.departmentId === actor.departmentId;
     return event.scope === "company";
   }).map(({ id, title, description, location, startAt, endAt, scope }): VisibleEvent => ({
-    id, title, description, location, startAt, endAt, scope,
+    id, title, description: description ?? "", location: location ?? "", startAt, endAt, scope,
   })).sort((a, b) => a.startAt.localeCompare(b.startAt));
   const todayEvents = events.filter(event => event.startAt < tomorrowStart && event.endAt > todayStart.toISOString());
   const notices = data.notices.map(({ requestId: _requestId, ...notice }): Notice => ({

@@ -204,10 +204,11 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
                 const items=dates.get(day)!;
                 const selected=day===view.day;
                 return <td key={day} data-outside={!day.startsWith(month)} data-selected={selected} data-today={day===today} data-weekday={dow}>
-                  <button className="cl-day" type="button" aria-label={fullDay.format(dateObject(day))+", 일정 "+items.length+"개"}
+                  <button className="cl-day" type="button"
                     aria-pressed={selected} aria-current={day===today ? "date" : undefined} tabIndex={selected?0:-1}
                     onKeyDown={e=>dayKeys(e,day)} onClick={()=>selectDay(day)}>
-                    <span className="cl-number">{Number(day.slice(-2))}</span>
+                    <span className="sr-only">{fullDay.format(dateObject(day))+", 일정 "+items.length+"개"}</span>
+                    <span className="cl-number" aria-hidden="true">{Number(day.slice(-2))}</span>
                     {day===today && <span className="cl-today-word" aria-hidden="true">오늘</span>}
                     <span className="cl-day-dots" aria-hidden="true">{scopes.filter(scope=>items.some(item=>item.scope===scope)).map(scope=><i key={scope} data-scope={scope}/>)}{items.length>0 && <small>{items.length}개</small>}</span>
                   </button>
@@ -219,7 +220,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
                         onClick={()=>remember(source,item.id)}>{item.title}</a>;
                     })}
                     {items.length>2 && <button className="cl-more" type="button" tabIndex={selected?0:-1}
-                      aria-label={day+" 일정 "+items.length+"개 모두 보기"} onClick={()=>selectDay(day,"agenda")}>+{items.length-2}개 더 보기</button>}
+                      aria-label={`+${items.length-2}개 더 보기, ${day} 일정 전체`} onClick={()=>selectDay(day,"agenda")}>+{items.length-2}개 더 보기</button>}
                   </div>
                 </td>;
               })}
@@ -235,7 +236,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
         </div>
         {daily.length ? <ul className="cl-agenda-list">{daily.map(item=><li key={item.id}>
           <a data-cl-origin={"agenda-"+item.id} data-scope={item.scope} href={calendarHref(view,item.id)}
-            aria-label={item.title+" · "+scopeLabels[item.scope]+" · "+dayTime(item,view.day)} onClick={()=>remember("agenda-"+item.id,item.id)}>
+            onClick={()=>remember("agenda-"+item.id,item.id)}>
             <small className="cl-agenda-time">{dayTime(item,view.day)}</small>
             <strong>{item.title}</strong>
             <span className="cl-agenda-meta"><i aria-hidden="true"/>{scopeLabels[item.scope]}{item.location && " · "+item.location}</span>

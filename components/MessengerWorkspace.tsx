@@ -14,6 +14,7 @@ import {
 import { Dialog } from "./Dialog";
 import { MessageComposer, type ComposerValue, type ComposerContext } from "./MessageComposer";
 import { MessageRow } from "./MessageRow";
+import { employeeDetail } from "./messenger-employee-label";
 import { Unavailable } from "./ActivityWorkspace";
 import "./messenger-workspace.css";
 
@@ -101,7 +102,7 @@ function StartConversation({ workspace, onClose, initialPeer }: {
       <div className="ms-people" role="group" aria-label="대화 참여자">
         {matches.map(employee => <label key={employee.id}>
           <span className="ms-channel-icon ms-person-icon" data-color={employee.avatar} aria-hidden="true">{employee.name.slice(0, 1)}</span>
-          <span><strong>{employee.name}</strong><small>{workspace.departments.find(dept => dept.id === employee.departmentId)?.name ?? "소속 미지정"}</small></span>
+          <span><strong>{employee.name}</strong><small>{employeeDetail(employee, staff, workspace.departments)}</small></span>
           <input name="ms-person" type={group ? "checkbox" : "radio"} value={employee.id} checked={ids.includes(employee.id)} onChange={() => select(employee.id)} />
         </label>)}
         {!matches.length && <p className="ms-empty-text">선택할 수 있는 직원이 없습니다.</p>}
@@ -154,9 +155,10 @@ interface FeedProps {
   reply?: VisibleMessage;
   closeHref?: string;
   fromSearch: boolean;
+  rememberThreadOpener: () => void;
 }
 
-function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,fromSearch}: FeedProps) {
+function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,fromSearch,rememberThreadOpener}: FeedProps) {
   const [editing, setEditing] = useState<VisibleMessage | null>(null);
   const [error,setError] = useState("");
   const [retryRead, setRetryRead] = useState(0);
@@ -243,12 +245,21 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
   }, [conversation.id,current.id,unreadKey,retryRead]);
 
   function openThread(message: VisibleMessage, replying: boolean) {
+    if (!thread) rememberThreadOpener();
     const options: Record<string,string> = { ...threadOptions, thread:message.threadRootId ?? message.id };
     if (replying) options.reply = message.id;
     window.location.hash = conversationHref(conversation.id,options);
   }
   const editTarget = editing && all.some(message => message.id === editing.id && !message.deletedAt) ? editing : null;
   const context: ComposerContext | null = editTarget ? {kind:"edit",message:editTarget} : reply ? {kind:"reply",message:reply} : null;
+  const previousContext = useRef<string | undefined>(undefined);
+  const contextMessage = context?.message.id;
+  useLayoutEffect(() => {
+    if (previousContext.current && !contextMessage) {
+      scroll.current?.parentElement?.querySelector("textarea")?.focus({preventScroll:true});
+    }
+    previousContext.current = contextMessage;
+  }, [contextMessage]);
   const baseThread = root ? conversationHref(conversation.id,{...threadOptions,thread:root.id}) : null;
   function cancelContext() {
     if (editTarget) setEditing(null);
@@ -275,15 +286,17 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
   }
 
   return <section className={thread ? "ms-thread" : "ms-conversation"} aria-label={thread ? "스레드" : "대화"}>
-    <div className="ms-pane-header">
-      <a className={thread ? "ms-tool ms-mobile-back" : "ms-tool ms-mobile-back ms-list-back"} href={thread ? closeHref : "#messenger"} aria-label={thread ? "대화로 돌아가기" : "대화 목록으로"}><ArrowLeft size={19}/></a>
-      {thread ? <><h2>스레드</h2><span className="ms-header-secondary">{conversation.title}</span>
-        <a className="ms-tool ms-thread-close" href={closeHref} aria-label="스레드 닫기"><X size={18}/></a></> :
-        <><ConversationIcon conversation={conversation} workspace={workspace}/><div className="ms-room-title"><h2>{conversation.title}</h2>
-          <small>{kindLabels[conversation.kind]} · 참여자 {conversation.memberIds.length}명</small></div>
-          <a className="ms-tool ms-header-search" href="#messenger?search=1" aria-label="대화에서 메시지 검색"><Search size={18}/></a></>}
+    <div className="ms-pane-top">
+      <div className="ms-pane-header">
+        <a className={thread ? "ms-tool ms-mobile-back" : "ms-tool ms-mobile-back ms-list-back"} href={thread ? closeHref : "#messenger"} aria-label={thread ? "대화로 돌아가기" : "대화 목록으로"}><ArrowLeft size={19}/></a>
+        {thread ? <><h2 tabIndex={-1}>스레드</h2><span className="ms-header-secondary">{conversation.title}</span>
+          <a className="ms-tool ms-thread-close" href={closeHref} aria-label="스레드 닫기"><X size={18}/></a></> :
+          <><ConversationIcon conversation={conversation} workspace={workspace}/><div className="ms-room-title"><h2 tabIndex={-1} title={conversation.title}>{conversation.title}</h2>
+            <small>{kindLabels[conversation.kind]} · 참여자 {conversation.memberIds.length}명</small></div>
+            <a className="ms-tool ms-header-search" href="#messenger?search=1" aria-label="대화에서 메시지 검색"><Search size={18}/></a></>}
+      </div>
+      {fromSearch && <a className="ms-result-back" href="#messenger?search=1"><ArrowLeft size={13}/>검색 결과로</a>}
     </div>
-    {fromSearch && <a className="ms-result-back" href="#messenger?search=1"><ArrowLeft size={13}/>검색 결과로</a>}
     <div className="ms-feed" ref={scroll} aria-label={thread ? "스레드 메시지" : "대화 메시지"}
       onScroll={event => { const el=event.currentTarget; followLatest.current=el.scrollHeight-el.clientHeight-el.scrollTop < 48; }}>
       {!rows.length && <p className="ms-empty-text">아직 메시지가 없습니다. 첫 메시지를 보내세요.</p>}
@@ -315,6 +328,9 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
 }
 
 export function MessengerWorkspace({workspace,itemId,params}: {workspace:WorkspaceSnapshot; itemId?:string; params:URLSearchParams}) {
+  const surface = useRef<HTMLDivElement>(null);
+  const threadOpener = useRef<HTMLElement | null>(null);
+  const previousPane = useRef<{conversation?:string;thread?:string}>({});
   const [creating,setCreating] = useState(false);
   const [search,setSearch] = useState("");
   const searchPosition = useRef(0);
@@ -334,9 +350,60 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
   const replyId = params.get("reply");
   const reply = all.find(message => message.id === replyId && !message.deletedAt && (message.threadRootId ?? message.id) === root?.id);
   const fromSearch = params.get("from") === "search";
+  const screen = searchMode ? "search" : root ? "thread" : selected ? "chat" : "list";
+  const available = Boolean(current && (!itemId || selected) && (!personId || employee) &&
+    (!targetId || (target && !target.deletedAt)) && (!threadId || root) && (!replyId || reply) &&
+    (!root || !target || (target.threadRootId ?? target.id) === root.id));
+  useLayoutEffect(() => {
+    const element = surface.current;
+    if (!element) return;
+    const viewport = window.visualViewport;
+    const measure = () => {
+      // 일부 모바일 키보드는 레이아웃 높이를 유지한 채 보이는 영역만 줄인다.
+      const height = viewport && viewport.scale === 1 ? viewport.height : window.innerHeight;
+      element.style.setProperty("--ms-visible-height", height + "px");
+      element.dataset.compact = String(window.innerWidth < 768 && height <= 500);
+    };
+    measure();
+    viewport?.addEventListener("resize", measure);
+    window.addEventListener("resize", measure);
+    return () => {
+      viewport?.removeEventListener("resize", measure);
+      window.removeEventListener("resize", measure);
+    };
+  }, [available]);
+
+  useLayoutEffect(() => {
+    const element = surface.current;
+    const previous = previousPane.current;
+    previousPane.current = {conversation:selected?.id,thread:root?.id};
+    if (!element) return;
+    let destination: HTMLElement | null = null;
+    if (screen === "thread") {
+      destination = element.querySelector(".ms-thread h2");
+    } else if (screen === "chat") {
+      if (previous.thread && previous.conversation === selected?.id) {
+        const opener = threadOpener.current;
+        destination = opener?.isConnected && opener.getClientRects().length ? opener :
+          Array.from(element.querySelectorAll<HTMLElement>(".ms-conversation [data-message-id]"))
+            .find(row => row.dataset.messageId === previous.thread)?.querySelector(".mr-more") ?? null;
+      }
+      threadOpener.current = null;
+      destination ??= element.querySelector(".ms-conversation h2");
+    } else if (screen === "list" && previous.conversation) {
+      const href = conversationHref(previous.conversation);
+      destination = Array.from(element.querySelectorAll<HTMLAnchorElement>(".ms-channel-link"))
+        .find(link => link.hash === href) ?? element.querySelector(".ms-side-header h1");
+    }
+    destination?.focus({preventScroll:true});
+  }, [screen,selected?.id,root?.id]);
+
+  function rememberThreadOpener() {
+    const active = document.activeElement;
+    threadOpener.current = active instanceof HTMLElement && active.matches(".mr-more, .mr-thread-link") ? active : null;
+  }
   if (!current) return null;
-  if ((itemId && !selected) || (personId && !employee) || (targetId && (!target || target.deletedAt))
-      || (threadId && !root) || (replyId && !reply) || (root && target && (target.threadRootId ?? target.id) !== root.id)) {
+  if (!available) {
     return <div className="ms-unavailable"><Unavailable back="#messenger" label="대화 목록으로"/></div>;
   }
   const liveMessages = messages.filter(message => !message.deletedAt);
@@ -350,12 +417,11 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
   const threadRows = root ? [root,...all.filter(message=>message.threadRootId === root.id).reverse()] : [];
   const focusInRoom = target?.threadRootId ?? target?.id ?? root?.id;
   const closeHref = selected && root ? conversationHref(selected.id,root.deletedAt ? {} : {message:root.id,...(fromSearch ? {from:"search"} : {})}) : undefined;
-  const screen = searchMode ? "search" : root ? "thread" : selected ? "chat" : "list";
 
-  return <div className="ms-workspace" data-screen={screen}>
+  return <div className="ms-workspace" ref={surface} data-screen={screen}>
     <aside className="ms-sidebar" aria-label="대화 목록">
       <div className="ms-side-header">
-        <h1>메신저</h1>
+        <h1 tabIndex={-1}>메신저</h1>
         <button className="ms-tool ms-new" type="button" title="새 대화" aria-label="새 대화" onClick={()=>setCreating(true)}><SquarePen size={19}/></button>
       </div>
       <div className="ms-list-tools">
@@ -397,9 +463,9 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
     {searchMode ? <SearchPane workspace={workspace} query={search} setQuery={setSearch} position={searchPosition}/> :
       selected ? <>
         <ChatPane key={selected.id} workspace={workspace} conversation={selected} all={all} rows={mainRows}
-          focusId={focusInRoom} fromSearch={fromSearch && !root}/>
+          focusId={focusInRoom} fromSearch={fromSearch && !root} rememberThreadOpener={rememberThreadOpener}/>
         {root && <ChatPane key={selected.id+":"+root.id} workspace={workspace} conversation={selected} all={all} rows={threadRows}
-          root={root} reply={reply} focusId={target?.id} closeHref={closeHref} fromSearch={fromSearch}/>}
+          root={root} reply={reply} focusId={target?.id} closeHref={closeHref} fromSearch={fromSearch} rememberThreadOpener={rememberThreadOpener}/>}
       </> : <section className="ms-welcome">
         <span className="ms-welcome-icon"><MessagesSquare size={32} strokeWidth={1.6} aria-hidden="true"/></span>
         <h2>대화를 선택하세요</h2><p>목록에서 대화를 열거나 직원과 새 대화를 시작하세요.</p>

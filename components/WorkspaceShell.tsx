@@ -113,9 +113,9 @@ function AccountMenu({ person, department, side = false, onProfile, onSwitch, on
   return (
     <div className={side ? "ws-account ws-account-side" : "ws-account ws-account-top"} ref={container}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <button type="button" ref={toggle} className="ws-account-toggle" aria-expanded={open} aria-label={person.name + " 계정 메뉴"} onClick={() => setOpen(!open)}>
+      <button type="button" ref={toggle} className="ws-account-toggle" aria-expanded={open} aria-label={side ? undefined : person.name + " 계정 메뉴"} onClick={() => setOpen(!open)}>
         <Avatar person={person} />
-        {side && <span className="ws-account-name"><strong>{person.name}</strong><small>{department}</small></span>}
+        {side && <span className="ws-account-name"><strong>{person.name}</strong><small>{department}</small><span className="sr-only">계정 메뉴</span></span>}
         {side ? <ChevronsUpDown size={15} /> : <ChevronDown className="ws-account-caret" size={14} />}
       </button>
       {open && <div className="ws-account-menu">
@@ -165,7 +165,6 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [rawPage]);
-  if (!person?.active) return null;
   const admin = hasAdminAccess(workspace.capabilities);
   const [path, query = ""] = rawPage.split("?");
   const [moduleName, segment, extra] = path.split("/");
@@ -173,8 +172,15 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   const params = new URLSearchParams(query);
   const page = isPage(moduleName) && itemId !== null && extra === undefined && (moduleName !== "admin" || admin) ? moduleName : null;
   const section = page === "directory" || page === "notices" ? "organization" : page;
-  const tab = section && mobilePages.includes(section) ? section : "more";
+  const tab = section === "organization" || section === "admin" ? "more" : section;
   const title = page ? pages[page].title : "접근 안내";
+  const content = useRef<HTMLElement>(null);
+  useEffect(() => {
+    document.title = title + " · Work OS";
+    const main = content.current;
+    if (main && !main.contains(document.activeElement)) main.focus({preventScroll:true});
+  }, [title, person?.id]);
+  if (!person?.active) return null;
   const department = workspace.departments.find((item) => item.id === person.departmentId)?.name ?? "소속 미지정";
   const actions = { onProfile, onSwitch, onLogout };
   const unchecked = workspace.activity.uncheckedNotificationCount;
@@ -196,15 +202,15 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
         <header className="ws-header">
           <div className="ws-breadcrumb"><span>워크스페이스</span><ChevronRight size={14} /><strong>{title}</strong></div>
           <div className="ws-header-actions">
-            <a className="ws-bell" href="#notifications" aria-label={`알림 센터, 미확인 ${unchecked}개`} aria-current={page === "notifications" ? "page" : undefined}>
-              <Bell size={19} aria-hidden="true" />
+            <a className="ws-bell" href="#notifications" aria-current={page === "notifications" ? "page" : undefined}>
+              <Bell size={19} aria-hidden="true" /><span className="sr-only">{`알림 센터, 미확인 ${unchecked}개`}</span>
               {unchecked > 0 && <span className="ws-bell-count" aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
             </a>
             <span className="ws-header-divider" aria-hidden="true" />
             <AccountMenu person={person} department={department} {...actions} />
           </div>
         </header>
-        <main id="ws-content" className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
+        <main id="ws-content" ref={content} aria-label={title} className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
           {page === "home" ? <Dashboard workspace={workspace} onProfile={onProfile} />
             : page === "more" ? <More admin={admin} shortcuts={workspace.shortcuts} {...actions} />
             : page === "admin" ? <AdminWorkspace workspace={workspace} onReset={onReset} />

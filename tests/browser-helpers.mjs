@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
 
 export const target = process.env.BASE_URL || 'http://localhost:3000';
 export function launchBrowser() {
@@ -39,3 +40,16 @@ export async function exerciseBrowser(browser, name, options, scenario) {
   }
 }
 
+
+export async function runBrowserScenarios(scriptUrl, scenarios) {
+  if (!process.argv[1] || pathToFileURL(process.argv[1]).href !== scriptUrl) return;
+  const browser = await launchBrowser();
+  try {
+    for (const [name, options, scenario] of scenarios) {
+      try { await exerciseBrowser(browser, name, options, scenario); }
+      catch (error) { console.error(`✗ ${name}`, error); process.exitCode = 1; }
+    }
+  } finally {
+    await browser.close();
+  }
+}

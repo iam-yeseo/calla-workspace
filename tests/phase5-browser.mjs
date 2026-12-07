@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { exerciseBrowser, launchBrowser, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const desktop = { viewport: { width: 1440, height: 940 } };
 const mobile = devices['Pixel 7'];
@@ -19,7 +19,7 @@ async function start(page, name) {
   await page.getByRole('heading', { name: new RegExp(name), level: 1 }).waitFor();
 }
 
-async function switchTo(page, from, to) {
+export async function switchTo(page, from, to) {
   await go(page, '#home');
   const banner = page.getByRole('banner');
   await banner.getByRole('button', { name: from + ' 계정 메뉴' }).click();
@@ -29,7 +29,7 @@ async function switchTo(page, from, to) {
 }
 
 async function unreadCount(page) {
-  const label = await bell(page).getAttribute('aria-label');
+  const label = await bell(page).getByText(/^알림 센터, 미확인/).textContent();
   const match = label?.match(/^알림 센터, 미확인 (\d+)개$/);
   assert.ok(match, '헤더에 미확인 알림 수가 있다');
   return Number(match[1]);
@@ -155,9 +155,13 @@ async function transferredNotifications(page) {
 
 async function mobileCalendar(page) {
   await start(page, '한서윤');
+  await reviewDayOnMobile(page, 'msg-dm-spec', '영업팀 견적 리뷰', '미팅룸 A');
+}
+
+export async function reviewDayOnMobile(page, dmMessageId, departmentEvent, location) {
   await tab(page, '메신저').tap();
   await main(page).locator('a[href="#messenger/dm-sales-tech"]').tap();
-  await message(page, 'msg-dm-spec').waitFor();
+  await message(page, dmMessageId).waitFor();
   await tab(page, '업무').tap();
   await main(page).getByRole('region', { name: '업무 목록' }).locator('a[href^="#tasks/task-sales-quote"]').tap();
   await main(page).getByRole('combobox', { name: '업무 상태' }).selectOption({ label: '검토' });
@@ -167,7 +171,7 @@ async function mobileCalendar(page) {
   await tab(page, '캘린더').tap();
   const selected = main(page).getByRole('region', { name: '선택한 날짜 일정' });
   const checkbox = type => main(page).getByRole('checkbox', { name: type + ' 일정' });
-  const deptEvent = selected.getByRole('link', { name: /^영업팀 견적 리뷰/ });
+  const deptEvent = selected.getByRole('link').filter({ hasText: departmentEvent });
   await main(page).getByRole('heading', { name: '2026년 12월', exact: true }).waitFor();
   const day = main(page).getByRole('button', { name: '2026년 12월 7일 월요일, 일정 3개', exact: true });
   assert.equal(await day.getAttribute('aria-pressed'), 'true');
@@ -177,8 +181,8 @@ async function mobileCalendar(page) {
   await selected.getByText('일정 1개', { exact: true }).waitFor();
   assert.equal(await selected.getByRole('link').count(), 1);
   await deptEvent.tap();
-  await main(page).getByRole('heading', { name: '영업팀 견적 리뷰' }).waitFor();
-  await main(page).getByText('미팅룸 A', { exact: true }).waitFor();
+  await main(page).getByRole('heading', { name: departmentEvent, exact: true }).waitFor();
+  await main(page).getByText(location, { exact: true }).waitFor();
   await page.reload();
   await main(page).getByRole('link', { name: '캘린더로 돌아가기' }).tap();
   await deptEvent.waitFor();
@@ -195,19 +199,19 @@ async function mobileCalendar(page) {
   await selected.getByText('선택한 일정 유형이 없습니다.', { exact: true }).waitFor();
   assert.equal(await selected.getByRole('link').count(), 0);
   await checkbox('개인').tap();
-  await selected.getByRole('link', { name: /^쇼룸 시연 사전 미팅/ }).waitFor();
+  await selected.getByRole('link', { name: /쇼룸 시연 사전 미팅/ }).waitFor();
   assert.equal(await selected.getByRole('link').count(), 1);
   await checkbox('개인').tap();
   await checkbox('전사').tap();
-  await selected.getByRole('link', { name: /^신규 콘솔 사내 시연/ }).waitFor();
+  await selected.getByRole('link', { name: /신규 콘솔 사내 시연/ }).waitFor();
   await main(page).getByRole('button', { name: /^2026년 12월 31일 목요일, 일정/ }).tap();
-  const yearEnd = selected.getByRole('link', { name: /^월말 송출 장비 점검/ });
+  const yearEnd = selected.getByRole('link', { name: /월말 송출 장비 점검/ });
   await yearEnd.waitFor();
-  assert.match(await yearEnd.getAttribute('aria-label'), /20:00/);
+  assert.match(await yearEnd.innerText(), /20:00/);
   await main(page).getByRole('button', { name: '다음 달' }).tap();
   await main(page).getByRole('button', { name: /^2027년 1월 1일 금요일, 일정/ }).tap();
   await yearEnd.waitFor();
-  assert.match(await yearEnd.getAttribute('aria-label'), /02:00/);
+  assert.match(await yearEnd.innerText(), /02:00/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await deny(page, '#calendar/event-tech-personal', '신호 분배 도면 확인');
 }
@@ -337,12 +341,4 @@ const scenarios = [
   ['전사 공지 작성·고정·편집, 다른 게시자와 일반 직원의 직접 편집 차단', desktop, notices],
   ['ERP·채널톡 미설정 안내, 관리자 설정, 사용자 모바일 링크 및 설정 해제', desktop, shortcuts],
 ];
-const browser = await launchBrowser();
-try {
-  for (const [name, options, scenario] of scenarios) {
-    try { await exerciseBrowser(browser, name, options, scenario); }
-    catch (error) { console.error(`✗ ${name}`, error); process.exitCode = 1; }
-  }
-} finally {
-  await browser.close();
-}
+await runBrowserScenarios(import.meta.url, scenarios);

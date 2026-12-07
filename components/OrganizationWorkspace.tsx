@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, BriefcaseBusiness, Building2, ChevronDown, ChevronRight,
   ContactRound, ListTree, Megaphone, MessageCircle, Network, Plus, Search, UsersRound, X,
@@ -22,7 +22,7 @@ function directoryLink(department?: string | null) {
 }
 
 function Avatar({ person }: { person: Employee }) {
-  return <span className="org-avatar" data-color={person.avatar} role="img" aria-label={person.name + " 프로필 이미지"}>
+  return <span className="org-avatar" data-color={person.avatar} aria-hidden="true">
     {person.name.trim().slice(-2)}
   </span>;
 }
@@ -33,10 +33,10 @@ function AccountStatus({ active }: { active: boolean }) {
 
 function PersonLink({ person, onOpen }: { person: Employee; onOpen: () => void }) {
   return <a className="org-person-link" href={"#directory/" + encodeURIComponent(person.id)}
-    aria-label={person.name + " 프로필 보기"} onClick={onOpen}>
+    aria-describedby={"org-person-meta-" + person.id} onClick={onOpen}>
     <Avatar person={person} />
-    <span className="org-person-text"><strong>{person.name}</strong>
-      <small>{[person.position || person.rank, person.active ? "" : "비활성"].filter(Boolean).join(" · ")}</small>
+    <span className="org-person-text"><strong>{person.name}<span className="sr-only"> 프로필 보기</span></strong>
+      <small id={"org-person-meta-" + person.id} aria-hidden="true">{[person.position || person.rank, person.active ? "" : "비활성"].filter(Boolean).join(" · ")}</small>
     </span>
   </a>;
 }
@@ -60,9 +60,9 @@ function OrgChart({ employees, departments, onOpen }: {
       const members = employees.filter(person => person.departmentId === department.id)
         .sort((a, b) => Number(b.roleId === "lead") - Number(a.roleId === "lead") || a.name.localeCompare(b.name, "ko"));
       return <li className="org-branch" key={department.id}>
-        <a className="org-department" href={directoryLink(department.id)} aria-label={department.name + " 직원 목록"}>
+        <a className="org-department" href={directoryLink(department.id)} aria-describedby={"org-dept-count-" + department.id}>
           <span className="org-department-icon"><Network size={19} strokeWidth={1.7}/></span>
-          <span><strong>{department.name}</strong><small>직원 {members.length}명</small></span>
+          <span><strong>{department.name}<span className="sr-only"> 직원 목록</span></strong><small aria-hidden="true" id={"org-dept-count-" + department.id}>직원 {members.length}명</small></span>
           <ChevronRight aria-hidden="true" size={15}/>
         </a>
         <div className="org-members">{members.map(person => <PersonLink key={person.id} person={person} onOpen={onOpen}/>)}
@@ -74,10 +74,10 @@ function OrgChart({ employees, departments, onOpen }: {
   </div>;
 }
 
-function EmployeeProfile({ person, department, currentId, returnHref }: {
-  person: Employee; department: string; currentId: string | undefined; returnHref: string;
+function EmployeeProfile({ person, department, currentId, hasHistory, returnHref }: {
+  person: Employee; department: string; currentId: string | undefined; hasHistory: boolean; returnHref: string;
 }) {
-  const canOpenDm = person.id !== currentId;
+  const canOpenDm = person.id !== currentId && (person.active || hasHistory);
   const canReceiveTask = person.active && Boolean(person.departmentId);
   return <article className="org-workspace org-profile">
     <a className="org-back" href={returnHref}><ArrowLeft size={16}/>{returnHref === "#organization" ? "조직도로 돌아가기" : "직원 목록으로 돌아가기"}</a>
@@ -107,6 +107,7 @@ function EmployeeProfile({ person, department, currentId, returnHref }: {
 
 export function OrganizationWorkspace({ workspace, page, departmentId, employeeId }: OrganizationProps) {
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [activeFilter, setActiveFilter] = useState("all");
   const [returnHref, setReturnHref] = useState("#directory");
   const { employees, departments } = workspace;
@@ -120,7 +121,8 @@ export function OrganizationWorkspace({ workspace, page, departmentId, employeeI
     if (!person) return <section className="org-workspace org-empty">
       <ContactRound size={26}/><h1>직원을 찾을 수 없습니다</h1><a href="#directory">직원 목록으로 이동 <ArrowRight size={15}/></a>
     </section>;
-    return <EmployeeProfile person={person} department={departmentName(person)} currentId={workspace.current?.id} returnHref={returnHref}/>;
+    return <EmployeeProfile person={person} department={departmentName(person)} currentId={workspace.current?.id}
+      hasHistory={workspace.activity.conversations.some(channel => channel.kind === "dm" && channel.peerId === person.id)} returnHref={returnHref}/>;
   }
 
   const searchTerm = query.trim().toLocaleLowerCase("ko");
@@ -141,10 +143,10 @@ export function OrganizationWorkspace({ workspace, page, departmentId, employeeI
     </nav>
     {!isDirectory ? <OrgChart employees={employees} departments={departments} onOpen={() => setReturnHref("#organization")}/> : <>
       <div className="org-filters">
-        <label className="org-search"><Search size={17}/><input type="search" aria-label="직원 검색" placeholder="직원 이름 또는 부서 검색"
+        <div className="org-search"><Search size={17}/><input ref={searchInput} type="search" aria-label="직원 검색" placeholder="직원 이름 또는 부서 검색"
           value={query} onChange={event => setQuery(event.target.value)}/>
-          {query && <button type="button" onClick={()=>setQuery("")} aria-label="검색어 지우기"><X size={15}/></button>}
-        </label>
+          {query && <button type="button" onClick={() => { setQuery(""); searchInput.current?.focus(); }} aria-label="검색어 지우기"><X size={15}/></button>}
+        </div>
         <label className="org-select"><select aria-label="부서 필터" value={departmentId || ""} onChange={event => { window.location.hash = directoryLink(event.target.value); }}>
           <option value="">전체 부서</option>{departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
           {(hasUnassigned || departmentId === NO_DEPARTMENT) && <option value={NO_DEPARTMENT}>부서 미지정</option>}
@@ -158,14 +160,14 @@ export function OrganizationWorkspace({ workspace, page, departmentId, employeeI
       {matches.length ? <table className="org-directory"><thead><tr>
         <th scope="col">이름</th><th scope="col">부서</th><th scope="col">직급 · 직책</th><th scope="col">사내 내선</th><th scope="col">계정 상태</th>
       </tr></thead><tbody>{matches.map(person => <tr key={person.id}>
-        <th scope="row"><a href={"#directory/" + encodeURIComponent(person.id)} aria-label={person.name + " 프로필 보기"} onClick={()=>setReturnHref(currentList)}>
-          <Avatar person={person}/><span className="org-person-text"><strong>{person.name}</strong><small>{departmentName(person)} · {person.rank || "직급 미지정"}</small></span>
+        <th scope="row"><a href={"#directory/" + encodeURIComponent(person.id)} aria-describedby={"org-row-meta-" + person.id} onClick={()=>setReturnHref(currentList)}>
+          <Avatar person={person}/><span className="org-person-text"><strong>{person.name}<span className="sr-only"> 프로필 보기</span></strong><small aria-hidden="true" id={"org-row-meta-" + person.id}>{departmentName(person)} · {person.rank || "직급 미지정"}</small></span>
         </a></th>
         <td>{departmentName(person)}</td><td>{[person.rank, person.position].filter(Boolean).join(" · ") || "미지정"}</td>
         <td>{person.extension || "미등록"}</td><td><AccountStatus active={person.active}/></td>
       </tr>)}</tbody></table> : <div className="org-empty" role="status">
         <UsersRound size={25}/><h2>조건에 맞는 직원이 없습니다</h2>
-        <button type="button" onClick={() => { setQuery(""); setActiveFilter("all"); window.location.hash = "#directory"; }}>검색·필터 초기화</button>
+        <button type="button" onClick={() => { setQuery(""); setActiveFilter("all"); window.location.hash = "#directory"; searchInput.current?.focus(); }}>검색·필터 초기화</button>
       </div>}
     </>}
   </section>;
