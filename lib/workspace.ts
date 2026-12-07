@@ -9,8 +9,10 @@ import {
   type WorkspaceSnapshot,
 } from "./workspace-data";
 
-import { activityForAccount, createActivityData, type ActivityData } from "./activity";
-import { seedMessageAttachments } from "./activity-seed";
+import { activityForAccount, createActivityData, seoulDate, type ActivityData } from "./activity";
+import { seedMessageAttachments, seedWorkLogs } from "./activity-seed";
+import { addTask, changeTaskProgress, addWorkLog, changeWorkLog } from "./task-commands";
+import type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput } from "./task-types";
 import {
   appendMessage, attachmentMetadata, directConversation, groupConversation, reactToMessage,
   readMessages, removeMessage, reviseMessage, taskSource, type MessengerContext,
@@ -27,9 +29,10 @@ export type { CatalogKind, EmployeeInput, GrantScopes, PermissionKey, RoleGrant 
 export { AVATARS };
 export type { CatalogEntry, Employee, WorkspaceSnapshot };
 export type { AttachmentMeta, CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
+export type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput, WorkLog } from "./task-types";
 
 const DATABASE = "work-os-demo";
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
@@ -80,6 +83,27 @@ function putInitialActivity(tx: IDBTransaction, seededAt: string) {
   for (const { meta, blob } of seedMessageAttachments()) store.put({ id: meta.id, blob });
 }
 
+function migrateWorkLogs(tx: IDBTransaction) {
+  const store = tx.objectStore("activity");
+  const config = tx.objectStore("configuration").get("workspace");
+  const employeeIds = tx.objectStore("employees").getAllKeys();
+  const previous = store.get("workspace");
+  previous.onsuccess = () => {
+    try {
+      const data: ActivityData = previous.result.value;
+      if (data.workLogs === undefined) {
+        const demoDate = seoulDate(new Date(config.result.seededAt));
+        const ids = new Set(employeeIds.result);
+        data.workLogs = seedWorkLogs(demoDate).filter(log => ids.has(log.authorId));
+      }
+      data.taskNotifications ??= [];
+      store.put({ id: "workspace", value: data });
+    } catch {
+      tx.abort();
+    }
+  };
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     let request: IDBOpenDBRequest;
@@ -101,9 +125,12 @@ function openDatabase(): Promise<IDBDatabase> {
         return;
       }
       const db = request.result;
-      db.createObjectStore(BLOBS, { keyPath: "id" });
-      // v2는 첨부 Blob 저장소만 추가한다. 조회 시 새 선택 필드의 기본값을 제공한다.
-      if (event.oldVersion === 2) return;
+      if (event.oldVersion < 3) db.createObjectStore(BLOBS, { keyPath: "id" });
+      // v2/v3의 메시지, 업무, 첨부 Blob과 세션은 보존하고 누락된 일지 데이터만 보강한다.
+      if (event.oldVersion >= 2) {
+        migrateWorkLogs(tx);
+        return;
+      }
       db.createObjectStore("activity", { keyPath: "id" });
       if (event.oldVersion === 0) {
         const config = db.createObjectStore("configuration", { keyPath: "id" });
@@ -394,18 +421,18 @@ export function saveRoleGrants(
   });
 }
 
-function messengerContext(data: WorkspaceData, actorId: string): MessengerContext {
+function activityContext(data: WorkspaceData, actorId: string): MessengerContext {
   return {
     actor: requireActor(data, actorId), activity: data.activity,
     employees: data.employees, departments: data.configuration.departments,
   };
 }
 
-async function changeMessenger<T>(
+async function changeActivity<T>(
   actorId: string, apply: (context: MessengerContext, blobStore: IDBObjectStore) => T,
 ): Promise<T> {
   const result = await withWorkspace("readwrite", (data, tx) => {
-    const value = apply(messengerContext(data, actorId), tx.objectStore(BLOBS));
+    const value = apply(activityContext(data, actorId), tx.objectStore(BLOBS));
     // 이미 읽은 메시지를 표시할 때 구독과 읽음 저장이 서로를 반복 호출하지 않게 한다.
     if (value !== false) tx.objectStore("activity").put({ id: "workspace", value: data.activity });
     return value;
@@ -415,42 +442,58 @@ async function changeMessenger<T>(
 }
 
 export function ensureDirectConversation(actorId: string, peerId: string): Promise<string> {
-  return changeMessenger(actorId, context => directConversation(context, peerId));
+  return changeActivity(actorId, context => directConversation(context, peerId));
 }
 
 export function createGroupConversation(actorId: string, input: CreateGroupInput): Promise<string> {
-  return changeMessenger(actorId, context => groupConversation(context, input));
+  return changeActivity(actorId, context => groupConversation(context, input));
 }
 
 export function sendMessage(actorId: string, input: SendMessageInput): Promise<string> {
-  return changeMessenger(actorId, (context, blobs) => appendMessage(context, input, blobs));
+  return changeActivity(actorId, (context, blobs) => appendMessage(context, input, blobs));
 }
 
 export async function markMessagesRead(actorId: string, conversationId: string, ids: readonly string[]): Promise<void> {
-  await changeMessenger(actorId, context => readMessages(context, conversationId, ids));
+  await changeActivity(actorId, context => readMessages(context, conversationId, ids));
 }
 
 export function editMessage(actorId: string, messageId: string, input: EditMessageInput): Promise<void> {
-  return changeMessenger(actorId, context => reviseMessage(context, messageId, input));
+  return changeActivity(actorId, context => reviseMessage(context, messageId, input));
 }
 
 export function deleteMessage(actorId: string, messageId: string, expectedEditedAt?: string | null): Promise<void> {
-  return changeMessenger(actorId, (context, blobs) => removeMessage(context, messageId, blobs, expectedEditedAt));
+  return changeActivity(actorId, (context, blobs) => removeMessage(context, messageId, blobs, expectedEditedAt));
 }
 
 export function toggleMessageReaction(actorId: string, messageId: string, emoji: string, selected?: boolean): Promise<void> {
-  return changeMessenger(actorId, context => reactToMessage(context, messageId, emoji, selected));
+  return changeActivity(actorId, context => reactToMessage(context, messageId, emoji, selected));
 }
 
 export function resolveTaskSource(actorId: string, messageId: string) {
-  return withWorkspace("readonly", data => taskSource(messengerContext(data, actorId), messageId));
+  return withWorkspace("readonly", data => taskSource(activityContext(data, actorId), messageId));
 }
 
 export async function readAttachment(actorId: string, messageId: string, attachmentId: string): Promise<Blob> {
   const request = await withWorkspace("readonly", (data, tx) => {
-    const attachment = attachmentMetadata(messengerContext(data, actorId), messageId, attachmentId);
+    const attachment = attachmentMetadata(activityContext(data, actorId), messageId, attachmentId);
     return tx.objectStore(BLOBS).get(attachment.id) as IDBRequest<{ id: string; blob: Blob } | undefined>;
   });
   if (!(request.result?.blob instanceof Blob)) throw new Error("첨부파일이 이 브라우저에 남아 있지 않습니다.");
   return request.result.blob;
+}
+
+export function createTask(actorId: string, input: CreateTaskInput): Promise<string> {
+  return changeActivity(actorId, context => addTask(context, input));
+}
+
+export function updateTaskProgress(actorId: string, taskId: string, input: TaskProgressInput): Promise<void> {
+  return changeActivity(actorId, context => changeTaskProgress(context, taskId, input));
+}
+
+export function createWorkLog(actorId: string, input: CreateWorkLogInput): Promise<string> {
+  return changeActivity(actorId, context => addWorkLog(context, input));
+}
+
+export function updateWorkLog(actorId: string, logId: string, input: EditWorkLogInput): Promise<void> {
+  return changeActivity(actorId, context => changeWorkLog(context, logId, input));
 }

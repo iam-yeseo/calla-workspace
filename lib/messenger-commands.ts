@@ -30,7 +30,7 @@ function uniqueIds(value: readonly string[]): string[] {
   return [...new Set(value)];
 }
 
-function validRequestId(id: string) {
+export function validRequestId(id: string) {
   if (typeof id !== "string" || !id.trim() || id.length > 128) throw new Error("요청 정보를 확인하고 다시 시도해 주세요.");
 }
 

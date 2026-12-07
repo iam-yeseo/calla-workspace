@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   ArrowLeft, ArrowRight, BriefcaseBusiness, Building2, ChevronDown, ChevronRight,
-  ContactRound, ListTree, Megaphone, MessageCircle, Network, Search, UsersRound, X,
+  ContactRound, ListTree, Megaphone, MessageCircle, Network, Plus, Search, UsersRound, X,
 } from "lucide-react";
 import type { CatalogEntry, Employee, WorkspaceSnapshot } from "../lib/workspace";
 import "./organization-workspace.css";
@@ -78,6 +78,7 @@ function EmployeeProfile({ person, department, currentId, returnHref }: {
   person: Employee; department: string; currentId: string | undefined; returnHref: string;
 }) {
   const canOpenDm = person.id !== currentId;
+  const canReceiveTask = person.active && Boolean(person.departmentId);
   return <article className="org-workspace org-profile">
     <a className="org-back" href={returnHref}><ArrowLeft size={16}/>{returnHref === "#organization" ? "조직도로 돌아가기" : "직원 목록으로 돌아가기"}</a>
     <div className="org-profile-head"><Avatar person={person}/><div>
@@ -95,8 +96,11 @@ function EmployeeProfile({ person, department, currentId, returnHref }: {
     <div className="org-profile-actions">
       {canOpenDm ? <a href={"#messenger?employee=" + encodeURIComponent(person.id)}><MessageCircle size={16}/>1:1 대화 보기</a>
         : <button type="button" disabled><MessageCircle size={16}/>1:1 대화 보기</button>}
+      {canReceiveTask ? <a href={"#tasks/new?employee=" + encodeURIComponent(person.id)}><Plus size={16}/>업무 요청하기</a>
+        : <button type="button" disabled><Plus size={16}/>업무 요청하기</button>}
       <a href={"#tasks?employee=" + encodeURIComponent(person.id)}><BriefcaseBusiness size={16}/>관련 업무 보기</a>
     </div>
+    {!canReceiveTask && <p className="org-action-note">{person.active ? "부서가 지정되면 이 직원에게 업무를 요청할 수 있습니다." : "비활성 직원에게는 새 업무를 요청할 수 없습니다."}</p>}
     {!canOpenDm && <p className="org-action-note">본인과의 1:1 대화는 열 수 없습니다.</p>}
   </article>;
 }

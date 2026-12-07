@@ -13,7 +13,9 @@ import { Brand } from "./Brand";
 import { AdminWorkspace } from "./AdminWorkspace";
 import { Dashboard } from "./Dashboard";
 import { MessengerWorkspace } from "./MessengerWorkspace";
-import { TaskRequestHandoff } from "./TaskRequestHandoff";
+import { TaskRequestForm } from "./TaskRequestForm";
+import { TasksWorkspace } from "./TasksWorkspace";
+import { WorkLogWorkspace } from "./WorkLogWorkspace";
 import { OrganizationWorkspace } from "./OrganizationWorkspace";
 import { ActivityWorkspace, Unavailable } from "./ActivityWorkspace";
 import "./workspace-shell.css";
@@ -236,9 +238,11 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
                   departmentId={params.get("department") ?? undefined} />
             : page === "messenger" ? <MessengerWorkspace workspace={workspace} itemId={itemId ?? undefined} params={params} />
             : page === "tasks" && itemId === "new"
-              ? <TaskRequestHandoff workspace={workspace} conversationId={params.get("conversation")} messageId={params.get("message")} />
-            : page === "tasks" || page === "calendar" || page === "notices"
-              ? <ActivityWorkspace workspace={workspace} page={page} itemId={itemId ?? undefined} params={params} />
+              ? <TaskRequestForm key={rawPage} workspace={workspace} params={params} />
+            : page === "tasks" && itemId === "journal" ? <WorkLogWorkspace workspace={workspace} params={params} />
+            : page === "tasks" ? <TasksWorkspace workspace={workspace} itemId={itemId ?? undefined} params={params} />
+            : page === "calendar" || page === "notices"
+              ? <ActivityWorkspace workspace={workspace} page={page} itemId={itemId ?? undefined} />
             : page === "notifications" ? <NotificationPlaceholder />
             : <Unavailable />}
         </main>

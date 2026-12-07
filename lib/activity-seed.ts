@@ -1,5 +1,33 @@
 import type { ActivityData, TaskPriority, TaskStatus } from "./activity";
 import type { AttachmentMeta } from "./messenger-types";
+import type { WorkLog } from "./task-types";
+
+export function seedWorkLogs(seoulDay: string): WorkLog[] {
+  const midnight = Date.parse(`${seoulDay}T00:00:00Z`);
+  function log(id: string, authorId: string, daysAgo: number, todayWork: string, issues: string, nextPlan: string): WorkLog {
+    const workDate = new Date(midnight - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    const written = new Date(`${workDate}T17:00:00+09:00`).toISOString();
+    return { id, authorId, workDate, todayWork, issues, nextPlan, createdAt: written, updatedAt: written };
+  }
+  return [
+    log("log-sales-yesterday", "emp-sales", 1, "스튜디오 B 견적의 콘솔과 모니터 스피커 구성을 정리했습니다.", "스피커 스탠드는 선택 사양으로 요청받았습니다.", "운반·설치비를 분리한 견적을 전달합니다."),
+    log("log-sales-previous", "emp-sales", 3, "강연장 무선 마이크 여섯 채널의 납품 조건을 확인했습니다.", "", "예비 송신기의 발송 가능일을 확인합니다."),
+    log("log-tech-signal", "emp-tech", 1, "조정실 신호 분배 도면을 검토하고 콘솔의 보조 출력을 시험했습니다.", "현장 측 입력 단자 사진을 기다리는 중입니다.", "단자 규격이 오면 케이블 수량을 확정합니다."),
+    log("log-rental-return", "emp-rental-member", 2, "반납된 수신기의 안테나와 충전 어댑터를 대조했습니다.", "교체한 케이블에 번호표를 부착했습니다.", "출고용 랙 번호와 목록을 재확인합니다."),
+    log("log-rental-lead", "emp-rental-lead", 1, "행사장 반입 세트의 전원과 무선 채널을 점검했습니다.", "", "시연 장비를 쇼룸으로 옮깁니다."),
+    log("log-install-drawing", "emp-install-lead", 2, "송출 랙 배치 도면에 실측한 통로 폭을 반영했습니다.", "", "포설 경로를 현장에서 다시 봅니다."),
+    log("log-install-site", "emp-install-member", 1, "케이블 트레이 길이를 재고 구간마다 라벨을 붙였습니다.", "랙 뒤 여유 길이를 추가 확보했습니다.", "연결 전 절연 상태를 살핍니다."),
+    log("log-admin-inbound", "emp-admin", 1, "입고 예정 앰프의 품목명과 명세서 수량을 대조했습니다.", "", "운송비 항목과 인수 시간을 확인합니다."),
+    log("log-support-lead", "emp-management-lead", 1, "입항 안내와 인수 서류를 담당자에게 전달했습니다.", "", "쇼룸 반출 장비의 인계 시간을 확인합니다."),
+    log("log-support-slip", "emp-management-member", 2, "운송비 전표를 납품 건별로 분류했습니다.", "", "수량이 다른 한 건을 다시 확인합니다."),
+    log("log-sales-lead", "emp-sales-lead", 1, "기술영업팀과 납품 견적의 기본 사양을 맞췄습니다.", "", "선택 장비를 별도 표로 검토합니다."),
+    log("log-sales-stand", "emp-sales-member-1", 1, "이동형 스탠드의 허용 하중을 확인했습니다.", "", "장비별 설치 높이를 비교합니다."),
+    log("log-sales-shipping", "emp-sales-member-2", 2, "행사 장비의 운송 조건을 정리했습니다.", "", "반납 일정을 렌탈팀에 전달합니다."),
+    log("log-tech-lead", "emp-tech-lead", 1, "신규 콘솔 시연의 입력 구성과 순서를 확정했습니다.", "", "시연 직전에 신호 경로를 점검합니다."),
+    log("log-tech-intercom", "emp-tech-member", 2, "인터컴 벨트팩 네 대의 통화를 확인했습니다.", "", "예비 헤드셋을 함께 준비합니다."),
+    log("log-director", "emp-director", 2, "신규 콘솔의 전사 시연 준비 상황을 확인했습니다.", "", "장비 체험 후 각 부서의 의견을 확인합니다."),
+  ];
+}
 
 // 데모용 스테레오 파형 PNG. 외부 파일을 요청하지 않고 초기화 트랜잭션에서 저장한다.
 const waveformPng = "iVBORw0KGgoAAAANSUhEUgAAALQAAABECAMAAAAfge8ZAAAADFBMVEUlMEo0RGV32LicqvUJXwVwAAACEklEQVR42u2Z25rCIAyEy8z7v/NqAyQBWhf1YrNfuEFzYP6U2KIeJeA4yjGOv29J6IRO6IRO6IROaDH9YmDvaIA9H26y8OrsAVxVhlX1EA/m64FV1vNdwbhUmcKLy8HM400nNL4CjT1ozNBm9YLX0FhAY6R4yuNtaHwGjS7WKAC4AGNcQ2MhD1uOk7+Cxi00ZmgH5qGNUfkaNLSqLi9xMhktCZ/257GrUGh0aHkNN2k/VGiIUp3MhwOOonbJKS+BGl6uwg00tNSjtaKxn54OXc0WWgSPJu+gYYocPM1Ys6DsS2gBUaqegWF146mO0d72sS8dbcS80jF7OuTdoz/l8XzQn3tf1kaU2VOG8D5hDHdTGX2YjFOWhsd+IkY+e0Q75V0furF3VMdNzBb0FWF+3UrohE7o/N0j/3PJ9vjf0NzL4k0M5yzeZPEVNLkFTfHwEpqzPPeguYLmDM2vQHMPmjO0Wb3wNTQX0BwpnvJ8G5qfQbOLNQqSLsAY19BcyNOW4+SvoHkLzRnagXloY1S+Bk2tqstLnExGS8Kn/XnsKhWaHVpe003aDxWaolQn8+Ggo6hdcspLoIaXq3ADTS31aK1o7KenQ1ezhRbBo8k7aJoiB08z1iwq+xJaQJSqZ3BY3XiqY7S3fexLRxsxr3TMng569wh5n477RIx89oh2ygt5ns6vWwmdv3tkeyR0Qid0LMsPCdgYxgtG5RwAAAAASUVORK5CYII=";
@@ -245,5 +273,5 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
       authorId: "emp-tech-lead", createdAt: minutesAgo(2980),
       body: "기술영업팀이 1층 쇼룸에서 신규 콘솔을 소개합니다. 전사 캘린더에서 시연 시간을 확인할 수 있습니다." },
   ];
-  return { tasks, conversations, messages, events, notices };
+  return { tasks, conversations, messages, events, notices, workLogs: seedWorkLogs(seoulDay), taskNotifications: [] };
 }

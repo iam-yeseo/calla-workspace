@@ -81,7 +81,7 @@ async function transfer(page) {
   await main.getByRole('definition').filter({ hasText: /^렌탈팀$/ }).waitFor();
   await main.getByRole('definition').filter({ hasText: /^과장$/ }).waitFor();
   await main.getByRole('link', { name: '관련 업무 보기' }).click();
-  await main.locator('a[href="#tasks/task-sales-quote"]').click();
+  await main.getByRole('region', { name:'업무 목록', exact:true }).locator('a[href^="#tasks/task-sales-quote"]').click();
   await main.getByText('task-sales-quote', { exact: true }).waitFor();
   await main.getByRole('definition').filter({ hasText: /^영업팀$/ }).waitFor();
   assert.equal(await main.getByRole('link', { name: /원본 메시지/ }).count(), 0);
@@ -148,7 +148,7 @@ async function mobileOrganization(page) {
   const nav = page.getByRole('navigation', { name: '모바일 하단 메뉴' });
   await main.getByRole('link', { name: '진행 중인 업무 2건' }).tap();
   await main.getByRole('heading', { name: '업무', exact: true }).waitFor();
-  assert.equal(await main.locator('a[href^="#tasks/"]').count(), 2);
+  assert.equal(await main.getByRole('region', { name:'업무 목록', exact:true }).locator('a[href^="#tasks/"]').count(), 2);
   await nav.getByRole('link', { name: '더보기' }).tap();
   await main.getByRole('link', { name: '직원 목록' }).tap();
   await main.getByLabel('직원 검색').fill('김도현');

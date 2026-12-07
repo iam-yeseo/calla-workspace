@@ -128,7 +128,7 @@ export default function Home() {
       </Dialog>}
       {panel === "reset" && <Dialog title="데모 초기화" onClose={()=>{if(!resetting)setPanel(null);}}>
         <div className="reset-body">
-          <p>이 브라우저에서 보낸 메시지·답글·첨부와 변경한 직원·권한·프로필을 지우고 모든 데모 데이터를 처음 상태로 복원합니다. 초기화 후 계정 선택 화면으로 이동합니다.</p>
+          <p>이 브라우저에서 보낸 메시지·첨부, 업무·업무일지와 변경한 직원·권한·프로필을 지우고 모든 데모 데이터를 처음 상태로 복원합니다. 초기화 후 계정 선택 화면으로 이동합니다.</p>
           {resetError && <p className="form-error" role="alert">{resetError}</p>}
           <div className="dialog-buttons"><button className="quiet-button" disabled={resetting} onClick={()=>setPanel(null)}>취소</button><button className="danger-button" disabled={resetting} onClick={()=>void confirmReset()}>{resetting ? "초기화 중…" : "초기화하기"}</button></div>
         </div>

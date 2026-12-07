@@ -1,10 +1,9 @@
-import { canOpenTaskSource, canReadConversation, canReadTask } from "./permissions";
+import { canOpenTaskSource, canReadConversation, canReadTask, canReadWorkLog } from "./permissions";
 import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissions";
 import { buildActivitySeed } from "./activity-seed";
 import type { AttachmentMeta } from "./messenger-types";
-
-export type TaskStatus = "대기" | "진행 중" | "검토" | "완료";
-export type TaskPriority = "낮음" | "보통" | "높음" | "긴급";
+import type { TaskPriority, TaskStatus, WorkLog } from "./task-types";
+export type { TaskPriority, TaskStatus } from "./task-types";
 
 interface TaskRecord {
   id: string;
@@ -20,6 +19,7 @@ interface TaskRecord {
   priority: TaskPriority;
   progress: number;
   sourceMessageId?: string;
+  requestId?: string;
 }
 
 type ConversationRecord = ConversationAccess & { title: string; requestId?: string };
@@ -65,6 +65,10 @@ export interface Notice {
 
 export interface ActivityData {
   tasks: TaskRecord[];
+  workLogs?: (WorkLog & { requestId?: string })[];
+  taskNotifications?: {
+    id: string; recipientId: string; taskId: string; createdAt: string; checkedAt: string | null;
+  }[];
   conversations: ConversationRecord[];
   messages: MessageRecord[];
   events: EventRecord[];
@@ -75,7 +79,7 @@ export interface ActivityData {
   }[];
 }
 
-export interface VisibleTask extends Omit<TaskRecord, "sourceMessageId"> {
+export interface VisibleTask extends Omit<TaskRecord, "sourceMessageId" | "requestId"> {
   overdue: boolean;
   source: { messageId: string; conversationId: string } | null;
 }
@@ -108,6 +112,7 @@ export interface VisibleMessage {
 
 export interface ActivitySnapshot {
   tasks: VisibleTask[];
+  workLogs: WorkLog[];
   conversations: VisibleConversation[];
   messages: VisibleMessage[];
   events: VisibleEvent[];
@@ -175,7 +180,7 @@ export function activityForAccount(
 ): ActivitySnapshot {
   if (!actor?.active) {
     return {
-      tasks: [], conversations: [], messages: [], events: [], todayEvents: [], notices: [],
+      tasks: [], workLogs: [], conversations: [], messages: [], events: [], todayEvents: [], notices: [],
       counts: { assigned: 0, inProgress: 0, unread: 0 },
     };
   }
@@ -210,7 +215,7 @@ export function activityForAccount(
   const { messages, byId: messageById } = projectMessages(data, channelsById, actor.id);
 
   const tasks = data.tasks.filter(task => canReadTask(actor, task)).map((task): VisibleTask => {
-    const { sourceMessageId, ...details } = task;
+    const { sourceMessageId, requestId: _requestId, ...details } = task;
     const message = sourceMessageId ? messageById.get(sourceMessageId) : undefined;
     const channel = message && channelsById.get(message.conversationId);
     const source = message && canOpenTaskSource(actor, task, message, channel ?? null)
@@ -231,8 +236,12 @@ export function activityForAccount(
     Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt),
   );
   const assigned = tasks.filter(task => task.assigneeId === actor.id);
+  const workLogs = (data.workLogs ?? [])
+    .filter(log => canReadWorkLog(actor, log.authorId))
+    .map(({ requestId: _requestId, ...log }) => log)
+    .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.updatedAt.localeCompare(a.updatedAt));
   return {
-    conversations, tasks, messages, events, todayEvents, notices,
+    conversations, tasks, workLogs, messages, events, todayEvents, notices,
     counts: {
       assigned: assigned.length,
       inProgress: assigned.filter(task => task.status === "진행 중").length,
