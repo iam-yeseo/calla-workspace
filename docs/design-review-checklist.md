@@ -1,21 +1,86 @@
 # Work OS 시안 — 확인 필요 항목
 
-2026-12-08 기준 · 원본은 [Claude 문서](https://claude.ai/artifact/QPHmfbQUbHJ4jcYR7uS968)이며, 이 파일은 그 문서를 내보낸 사본이다.
+2026-12-08 기준 · 처음 목록은 [Claude 문서](https://claude.ai/artifact/QPHmfbQUbHJ4jcYR7uS968)를 내보낸 사본이다. 같은 날 확정한 내용과 앱 반영 결과는 이 파일에 직접 추가했다.
 
-아래 항목은 [CALLA Workspace Figma 파일](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace)의 B 타입 시안(공통·홈·메신저·업무·캘린더·조직·공지·관리자)에서 임의로 정했거나 데모와 다르게 그린 부분이다. 지금 상태로 둘 항목은 체크하고, 바꿀 항목은 그 줄 아래에 원하는 방향을 적으면 된다.
+아래 항목은 [CALLA Workspace Figma 파일](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace)의 B 타입 시안(공통·홈·메신저·업무·캘린더·조직·공지·관리자)에서 임의로 정했거나 데모와 다르게 그린 부분이다. 지금 상태로 둘 항목은 체크하고, 바꿀 항목은 내용을 적어 다시 요청한다. `[x]`는 2026-12-08 확정으로 정리된 항목이다.
+
+## 2026-12-08 확정 내용과 앱 반영
+
+B타입 시안을 확정하고 기존 Work OS 앱의 실제 화면에 적용했다. 계정별 권한과 브라우저 저장 방식은 그대로다.
+
+### 확정한 여섯 가지
+
+| 번호 | 확정 내용 | 앱에서 확인하는 곳 |
+| --- | --- | --- |
+| 1 | 홈에는 ‘내 미완료 업무’를 보여준다. 내 담당 5건 중 1건이 완료면 홈은 4건이고, 숫자를 누르면 그 4건만 열린다. 업무 화면의 ‘내게 배정된 업무’는 완료를 포함해 5건이다. | 한서윤 홈의 첫 수치 → 업무 목록(상태 ‘미완료’) |
+| 2 | 기본 순서는 서울 날짜 기준 기한 지남 → 오늘 마감 → 이후 마감 → 완료다. 홈의 내 업무는 ‘내 담당 / 내가 요청’ 탭으로 나누고, ‘내 담당’은 요청자를, ‘내가 요청’은 담당자를 보여준다. | 홈 ‘내 업무’, 업무 목록 |
+| 3 | 메신저 배지는 현재 계정이 읽지 않은 메시지 수, 상단 종은 미확인 알림 수다. 모든 화면이 같은 조회 결과를 쓴다. | PC 사이드바·모바일 하단 탭·상단 종 |
+| 4 | 모바일 홈·목록은 하단 5탭을 유지한다. 대화·스레드·상세·작성 화면은 뒤로 가기를 두고, 돌아오면 보던 필터를 유지한다. PC 사이드바는 메신저·업무 상세·캘린더에서 기본으로 접히고 직원이 직접 고른 상태를 우선한다. | 모바일 메신저·업무·캘린더·공지, PC 사이드바 접기 버튼 |
+| 5 | PC 캘린더는 날짜를 고르면 오른쪽 패널에 그날 일정을, 일정을 누르면 같은 패널에 상세를 보여주고 닫으면 그 날짜 목록으로 돌아간다. 모바일은 상세가 한 화면이다. 자정을 넘는 일정은 양쪽 날짜에서 찾을 수 있다. ‘이번 달 남은 일정’은 보류다. | 캘린더 12월 12일, 12월 31일·1월 1일 |
+| 6 | 메시지 전송과 업무 저장이 실패하면 입력과 첨부를 유지하고 다시 시도할 수 있다. 재시도가 성공해도 한 건만 생긴다. 첨부가 3개일 때 네 번째를 고르면 기존 3개는 그대로 두고 개수 제한을 안내한다. | 메시지 작성기, 업무 요청·체크리스트·상태 저장 |
+
+### 체크리스트 기반 진행률
+
+담당자가 체크리스트를 체크하면 진행률을 자동으로 계산한다. 퍼센트를 직접 입력하는 칸은 없앴다.
+
+- ‘현장 무선 마이크 4대 점검’에 ‘수량 확인 / 주파수 설정 / 현장 테스트’를 두고 2개를 체크하면 목록과 상세에 **3개 중 2개 완료 · 67%**, 하나를 해제하면 33%가 보인다.
+- 요청자는 요청 작성 화면에서 초기 체크리스트를 선택적으로 입력한다. 생성 뒤에는 담당자가 추가·수정·삭제·체크하고 요청자는 읽기 전용으로 본다.
+- 항목이 없는 새 업무는 0%, 전부 체크하면 100%다.
+- 체크리스트 이전 방식으로 저장된 업무(시드의 ‘스튜디오 B 음향 패키지 견적 정리’ 65%)는 0%로 덮어쓰거나 가상 항목을 만들지 않고 **이전 진행률 65%**로 구분해 보여준다.
+
+### 반영한 Figma 프레임
+
+| 화면 | 프레임 |
+| --- | --- |
+| 홈 | [PC](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=28-3) · [모바일](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=29-395) · 상태 [1](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=64-634) [2](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=64-914) [3](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=64-1311) [4](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=64-1458) |
+| 업무 목록·상세 | [PC 목록](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=46-5) · [PC 상세](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=46-376) · [모바일 목록](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=47-605) · [모바일 상세](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=47-824) · [내가 요청한 업무](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-826) · [요청자 상세](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-1089) |
+| 체크리스트 진행률 | [요청 작성·체크리스트 입력](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=77-2893) · [담당자·요청자 비교](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=77-3179) · [체크리스트 상태 6종](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=77-3435) · [모바일 담당자](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=77-3707) · [모바일 요청자](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=77-3841) |
+| 업무 요청·저장 실패 | 요청서 [1](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-2033) [2](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-2222) [3](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-2418) [4](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-3530) · 저장 실패 [1](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-1715) [2](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=66-3435) |
+| 캘린더 | [캘린더 페이지](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=53-2) · [같은 패널의 일정 상세](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=53-586) |
+| 컴포넌트 | [컴포넌트 페이지](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=5-363) · Progress [33%](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=76-1221) [67%](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=76-1225) [이전 진행률](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=76-1229) · [Checklist Item](https://www.figma.com/design/N8etUb7XJlupKUAtZuDKeL/CALLA-Workspace?node-id=76-1264) |
+
+### 적용하면서 세운 가정 — 남은 결정
+
+- [ ] 체크리스트가 100%가 되어도 상태를 자동으로 ‘완료’로 바꾸지 않는다. 담당자가 상태를 직접 저장한다.
+- [ ] ‘완료’한 업무에서 체크를 해제해도 상태는 ‘완료’로 남고 진행률만 낮아진다. 항목이 남은 채 ‘완료’로 저장하는 것도 막지 않는다.
+- [ ] 이전 진행률은 담당자가 첫 항목을 추가하는 순간 체크리스트 계산으로 바뀌고 더 보이지 않는다.
+- [ ] 체크리스트는 업무당 20개, 항목당 80자까지다. 요청자는 생성 뒤 항목을 고칠 수 없다.
+- [ ] 모바일 상단에 계정 아바타 버튼을 남겼다. 시안의 모바일 상단에는 종만 있다. 계정 전환·로그아웃을 더보기까지 가지 않고 열기 위해서다. 대화·상세 화면에서는 상단 바가 없으므로 홈이나 목록으로 돌아가야 열 수 있다.
+- [ ] 모바일 업무 탭 이름은 ‘배정된 업무 / 요청한 업무 / 전체’다. 시안의 ‘내게 배정 / 내가 요청 / 전체’와 다르다. 화면에 보이는 글자가 화면 판독기가 읽는 이름(‘내게 배정된 업무 5건’)의 일부가 되도록 맞췄다.
+- [ ] 시각은 24시간제(15:00 – 16:30)를 유지했다. 시안은 ‘오후 3:00’ 형식이다.
+- [ ] 홈에서 프로필 카드와 장비 사진을 뺐다. 프로필은 계정 메뉴와 모바일 더보기에서 연다. 로그인 화면은 기존 구성(소개와 사진)을 유지했다.
+- [ ] 업무 상세 머리말의 보조 글자는 ‘한서윤 요청’·‘김도현 담당’이고, 업무 ID는 상세 정보의 마지막 줄로 옮겼다.
+- [ ] ‘이번 달 남은 일정’은 넣지 않았다(보류).
+- [ ] 로그인·메신저·조직·공지·관리자 화면은 새 토큰과 공통 레이아웃까지만 적용했다. 시안의 세부 배치(로그인 가운데 카드, 알림 전체 화면 등)는 후속 작업이다.
+
+정책에 해당하는 항목은 [미확정 정책 Q15~Q19](16-open-questions.md)에도 적었다.
+
+### 2026-12-08 확인 결과
+
+로컬 프로덕션 빌드(`npm run build` → `npm start`)에서 Chromium으로 직접 실행했다. 실기기와 화면 판독기 확인은 하지 않았다.
+
+| 확인 | PC 1440px | 모바일 390px |
+| --- | --- | --- |
+| 홈 4건 → 미완료 목록 4건(필터 해제 시 배정 전체 5건) | 통과 · [홈](screenshots/b-type/pc-1-home-open-4.png) · [목록](screenshots/b-type/pc-2-tasks-open-4.png) | 통과 · [홈](screenshots/b-type/mobile-1-home-open-4.png) · [목록](screenshots/b-type/mobile-2-tasks-open-4.png) |
+| 담당자 김도현 2/3 체크 → 요청자 한서윤 화면 67% | 통과 · [요청 작성](screenshots/b-type/pc-3-request-checklist.png) · [담당자](screenshots/b-type/pc-4-assignee-2of3.png) · [요청자](screenshots/b-type/pc-5-requester-67.png) | 통과 · [요청 작성](screenshots/b-type/mobile-3-request-checklist.png) · [담당자](screenshots/b-type/mobile-4-assignee-2of3.png) · [요청자 목록](screenshots/b-type/mobile-5-requester-list-67.png) · [요청자 상세](screenshots/b-type/mobile-6-requester-detail-67.png) |
+| 일정 상세 닫기 → 같은 날짜(12월 12일) 복귀 | 통과 · [상세](screenshots/b-type/pc-7-calendar-detail.png) · [복귀](screenshots/b-type/pc-8-calendar-back-same-day.png) | 통과 · [상세](screenshots/b-type/mobile-7-calendar-detail.png) · [복귀](screenshots/b-type/mobile-8-calendar-back-same-day.png) |
+
+`npm run typecheck`, `npm test`(44개), `npm run build`, 로컬 프로덕션 서버의 Chromium 시나리오 33개가 통과했다.
 
 ## 공통 · 사이드바
 
 - [ ] 접힌 사이드바에서 ERP와 채널톡이 같은 아이콘이다.
 
   마우스를 올리면 이름이 뜨는 방식을 전제로 했다. 아이콘을 서로 다르게 바꾸는 편이 더 안전하다.
-- [ ] 접힌 상태를 쓰는 화면은 메신저, 업무 상세, 캘린더, 세 곳이다.
+- [x] 접힌 상태를 쓰는 화면은 메신저, 업무 상세, 캘린더, 세 곳이다.
 
-  옆 패널이 함께 열리는 화면만 접었고 홈과 업무 목록은 펼친 상태다. 화면별 기본값을 이렇게 둘지, 직원이 고른 상태를 계속 유지할지 정해야 한다.
-- [ ] 메신저 배지 숫자가 화면마다 다르다.
+  확정: 세 화면에서 기본으로 접고, 직원이 직접 접거나 펼치면 그 선택을 우선한다.
+- [x] 메신저 배지 숫자가 화면마다 다르다.
 
-  메신저 화면은 2, 홈·업무·캘린더는 컴포넌트 기본값 3이다. 하나로 맞출 기준(안 읽은 대화 수 / 안 읽은 메시지 수)이 필요하다.
-- [ ] 상단 종의 알림 수 2는 임의 값이다.
+  확정: 현재 계정이 읽지 않은 메시지 수다. 앱은 모든 화면에서 같은 조회 결과를 쓴다.
+- [x] 상단 종의 알림 수 2는 임의 값이다.
+
+  확정: 미확인 알림 수다. 앱은 실제 데이터를 보여준다(한서윤 시드 3건).
 - [ ] 시각은 “오전 8:33” 형식이다.
 
   데모는 24시간제(08:33)다.
@@ -42,22 +107,22 @@
 
 ## 홈
 
-- [ ] 홈의 “내 담당 4”와 업무 화면의 “내게 배정된 업무 5”는 세는 기준이 다르다.
+- [x] 홈의 “내 담당 4”와 업무 화면의 “내게 배정된 업무 5”는 세는 기준이 다르다.
 
-  홈은 완료를 뺀 건수, 업무 화면은 완료를 포함한 건수다. 같은 말로 보이지 않게 이름을 다듬을지 정해야 한다.
+  확정: 홈의 수치 이름을 ‘내 미완료 업무’로 하고, 누르면 미완료 4건만 연다. 업무 화면은 완료 포함 5건이다.
 - [ ] 내 메시지의 읽음 표시는 체크 하나짜리 아이콘이다.
 
   데모는 이중 체크 아이콘을 쓴다. 아이콘 세트에 없어서 대체했다.
-- [ ] “내가 요청” 탭에서는 요청자 열 자리에 담당자를 보여준다.
+- [x] “내가 요청” 탭에서는 요청자 열 자리에 담당자를 보여준다.
 
-  데모 홈에는 이 탭이 없고 최근 업무 한 목록만 있다.
+  확정: 홈에 ‘내 담당 / 내가 요청’ 탭을 두고 각각 요청자·담당자를 보여준다.
 - [ ] 업무와 일정이 없는 홈에서도 “기한 지남 0”이 빨간색이다.
 
   0건일 때 회색으로 바꿀지 정해야 한다. 빈 상태의 안내 문구는 임의로 썼다.
 
 ## 메신저
 
-- [ ] 모바일 대화·스레드 화면에서 하단 메뉴를 뺐다.
+- [x] 모바일 대화·스레드 화면에서 하단 메뉴를 뺐다.
 
   데모는 하단 메뉴를 계속 보여준다. 작성기 공간을 확보하려고 뒤로 가기만 남겼다.
 - [ ] 상단 바의 주 버튼이 “새 대화”다.
@@ -111,9 +176,9 @@
 
 ## 업무
 
-- [ ] 상세의 진행률을 시드의 65%가 아니라 75%로 그렸다.
+- [x] 상세의 진행률을 시드의 65%가 아니라 75%로 그렸다.
 
-  Progress 컴포넌트가 25% 단위만 지원한다. 막대·숫자·입력값을 75로 맞췄다. 실제 값을 그리려면 컴포넌트를 고쳐야 한다.
+  확정: 진행률 입력을 없애고 체크리스트로 계산한다. Progress에 33%·67%·이전 진행률 변형을 추가했고, 시드의 65%는 ‘이전 진행률 65%’로 보여준다.
 - [ ] 표의 열이 데모와 다르다.
 
   데모는 업무명·담당자·상태·우선순위·마감일·진행률이다. 시안은 홈과 같은 행을 써서 상태·업무·중요도·요청자·마감 순서다.
@@ -129,11 +194,13 @@
 - [ ] 모바일 필터 이름을 줄였다.
 
   “상태 / 우선순위 / 마감일”이다. PC는 “전체 상태 / 전체 우선순위 / 전체 마감일”이다.
-- [ ] 목록 순서는 지연 → 오늘 마감 → 이후 마감 → 완료다.
+- [x] 목록 순서는 지연 → 오늘 마감 → 이후 마감 → 완료다.
 
-  데모의 정렬 기준은 확인하지 않았다.
+  확정: 서울 날짜 기준으로 홈과 업무 목록에 적용했다.
 - [ ] 상세 머리글의 보조 글자로 업무 ID(task-sales-quote)를 보여준다.
-- [ ] “내가 요청한 업무” 탭은 요청자 열 자리에 담당자를 보여준다.
+
+  앱은 머리글에 ‘서지우 요청’처럼 상대방을 쓰고, 업무 ID는 상세 정보의 마지막 줄에 둔다. 새로 만든 업무의 ID가 길어서다.
+- [x] “내가 요청한 업무” 탭은 요청자 열 자리에 담당자를 보여준다.
 
   “김도현 담당”처럼 쓴다.
 - [ ] 요청자가 보는 상세에는 진행 상태를 바꾸는 폼이 없다.
@@ -142,9 +209,9 @@
 - [ ] 빈 목록에 필터를 푸는 버튼이 두 개다.
 
   필터 줄의 “초기화”와 빈 상태의 “필터 해제”다. 모바일에는 “필터 해제”만 있다.
-- [ ] 저장 실패는 빨간 글 한 줄로만 알린다.
+- [x] 저장 실패는 빨간 글 한 줄로만 알린다.
 
-  데모와 같다. 재시도 버튼은 없고 입력한 내용은 그대로 남는다.
+  확정: 입력을 유지하고 다시 시도할 수 있다. 체크리스트 저장 실패에는 ‘다시 시도’ 버튼을 두었고, 요청·상태 저장은 같은 버튼을 다시 눌러 재시도한다. 재시도가 성공해도 한 건만 생긴다.
 - [ ] 업무 요청 작성은 가운데 720px 카드 한 장이다.
 
   필수 표시는 없다(데모와 같다). 입력 오류는 해당 칸의 빨간 테두리와 아래 한 줄로 알린다.
@@ -160,10 +227,10 @@
 
 ## 캘린더
 
-- [ ] PC에서 선택한 날짜의 일정을 오른쪽 고정 패널에 보여준다.
+- [x] PC에서 선택한 날짜의 일정을 오른쪽 고정 패널에 보여준다.
 
   데모는 월간 표 옆에 카드로 붙는다. 시안은 업무 상세와 같은 360px 패널이고, 그래서 사이드바를 접었다.
-- [ ] PC의 일정 상세는 별도 화면이 아니라 같은 오른쪽 패널에서 열린다.
+- [x] PC의 일정 상세는 별도 화면이 아니라 같은 오른쪽 패널에서 열린다.
 
   데모는 “캘린더로 돌아가기”가 있는 별도 화면이다. 시안은 닫기(X)를 누르면 선택한 날짜 목록으로 돌아가는 흐름이다. 모바일은 데모처럼 별도 화면이다.
 - [ ] 날짜 칸에 “오늘이면서 선택됨” 상태를 새로 만들었다.
@@ -178,9 +245,9 @@
 - [ ] 모바일 날짜 칸에는 점만 있고 일정 개수 글자가 없다.
 
   데모는 점 옆에 “3개”처럼 개수를 함께 쓴다.
-- [ ] 다음 달 칸(1월 1일)에도 일정 칩이 보인다.
+- [x] 다음 달 칸(1월 1일)에도 일정 칩이 보인다.
 
-  12월 31일 밤에 시작해 새벽에 끝나는 “월말 송출 장비 점검”이다. 이웃 달 칸에 일정을 보여줄지 정해야 한다.
+  확정: 자정을 넘는 일정은 양쪽 날짜에서 찾을 수 있어야 한다.
 - [ ] 달력에서 지금 열어 본 일정이 따로 강조되지 않는다.
 
   Event Chip에 선택 상태가 없다. 상세 패널이 열려 있어도 칩 모양은 그대로다.
@@ -195,8 +262,8 @@
   모바일 일정 유형 필터가 36px, “오늘” 버튼이 40px다. PC의 달 이동 버튼은 32px다.
 - [ ] 선택한 날짜 패널의 아래쪽은 비어 있다.
 
-  일정이 3개뿐이라 공간이 남는다. 이번 달의 남은 일정을 이어서 보여줄지 정할 수 있다. 데모에는 없는 기능이다.
-- [ ] 모바일 일정 상세에서 하단 메뉴를 뺐다.
+  보류: ‘이번 달 남은 일정’은 이번 적용에 넣지 않았다.
+- [x] 모바일 일정 상세에서 하단 메뉴를 뺐다.
 
   업무 상세와 같은 방식이다.
 
