@@ -45,11 +45,13 @@ const pages: Record<PageId, Module> = {
 const menuPages: PageId[] = ["home", "messenger", "tasks", "calendar"];
 const companyPages: PageId[] = ["organization", "directory", "notices"];
 const mobilePages: PageId[] = ["home", "messenger", "tasks", "calendar", "more"];
-const SIDEBAR_CHOICE = "work-os.sidebar";
+// 사이드바를 접을지는 직원마다 따로 기억한다. 같은 PC를 교대로 써도 앞사람의 선택이 넘어가지 않는다.
+const sidebarKey = (employeeId: string) => "work-os.sidebar." + employeeId;
 
-function readSidebarChoice(): boolean | null {
+function readSidebarChoice(employeeId: string | undefined): boolean | null {
+  if (!employeeId) return null;
   try {
-    const stored = window.localStorage.getItem(SIDEBAR_CHOICE);
+    const stored = window.localStorage.getItem(sidebarKey(employeeId));
     return stored === "collapsed" ? true : stored === "expanded" ? false : null;
   } catch { return null; }
 }
@@ -180,7 +182,10 @@ function Count({ value, id, label }: { value: number; id: string; label: string 
 export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onReset }: ShellProps) {
   const rawPage = useSyncExternalStore(subscribeHash, readHash, () => "home");
   const person = workspace.current;
-  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(readSidebarChoice);
+  const [sidebar, setSidebar] = useState(() => ({ owner: person?.id, choice: readSidebarChoice(person?.id) }));
+  // 계정이 바뀌면 그 직원이 골라 둔 상태를 다시 읽는다.
+  if (sidebar.owner !== person?.id) setSidebar({ owner: person?.id, choice: readSidebarChoice(person?.id) });
+  const sidebarChoice = sidebar.owner === person?.id ? sidebar.choice : null;
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [rawPage]);
@@ -204,17 +209,21 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   const unchecked = workspace.activity.uncheckedNotificationCount;
   const unread = workspace.activity.counts.unread;
   // 모바일에서 대화·스레드·상세·작성 화면은 하단 탭 대신 화면 안의 뒤로 가기를 쓴다.
-  const detail = Boolean(itemId) && (page === "messenger" || page === "tasks" || page === "calendar" || page === "notices" || page === "directory")
-    || (page === "notices" && params.has("compose"));
+  // 업무일지는 목록까지는 하단 탭을 두고, 일지 상세·작성·수정에서만 숨긴다.
+  const journal = page === "tasks" && itemId === "journal";
+  const detail = journal ? params.has("log") || params.has("new") || params.has("edit")
+    : Boolean(itemId) && (page === "messenger" || page === "tasks" || page === "calendar" || page === "notices" || page === "directory")
+      || (page === "notices" && params.has("compose"));
   // 메신저·업무 상세·캘린더는 본문 폭이 필요해 기본으로 접는다. 직원이 직접 고른 상태가 있으면 그 선택을 따른다.
   const collapsedByRoute = page === "messenger" || page === "calendar" || (page === "tasks" && Boolean(itemId) && itemId !== "new" && itemId !== "journal");
   const collapsed = sidebarChoice ?? collapsedByRoute;
   function toggleSidebar() {
     const next = !collapsed;
-    setSidebarChoice(next);
-    try { window.localStorage.setItem(SIDEBAR_CHOICE, next ? "collapsed" : "expanded"); } catch { /* 저장하지 못해도 이번 화면에서는 적용한다. */ }
+    setSidebar({ owner: person?.id, choice: next });
+    try { if (person) window.localStorage.setItem(sidebarKey(person.id), next ? "collapsed" : "expanded"); } catch { /* 저장하지 못해도 이번 화면에서는 적용한다. */ }
   }
-  const requestHref = "#tasks/new?" + new URLSearchParams({ back: page === "home" ? "#home" : "#" + rawPage });
+  // 취소하면 보던 탭·필터·상세로 돌아가도록 지금 주소를 그대로 넘긴다.
+  const requestHref = "#tasks/new?" + new URLSearchParams({ back: "#" + rawPage });
   const showRequest = page === "home" || (page === "tasks" && itemId !== "new" && itemId !== "journal");
   function navLink(id: PageId) {
     const { icon: Icon, title: label } = pages[id];

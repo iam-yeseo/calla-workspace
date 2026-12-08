@@ -1,3 +1,5 @@
+/* 사이드바를 펼쳐 본문이 좁아지면 화면 폭이 아니라 남은 폭을 기준으로 일정 패널을 달력 아래에 둔다. */
+.cl-page { container: cl-page / inline-size; }
 .cl-workspace {
   display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 32px; align-items: start;
   min-width: 0; color: var(--color-text-basic);
@@ -119,20 +121,35 @@
   .cl-panel { margin: -24px -24px -24px 0; }
   .cl-grid td { height: 96px; }
 }
+@container cl-page (max-width: 639px) {
+  .cl-workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .cl-panel {
+    position: static; height: auto; margin: 0; overflow: visible;
+    border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge);
+  }
+  .cl-panel-head { position: static; border-radius: var(--radius-xlarge) var(--radius-xlarge) 0 0; }
+}
 @media (max-width: 767px) {
   .cl-workspace { display: block; }
   .cl-board { margin: -16px -16px 0; padding: 8px 16px 12px; border: 0; border-bottom: 1px solid var(--color-border-gray-light); border-radius: 0; }
   .cl-workspace .cl-icon, .cl-workspace .cl-today, .cl-filters label { min-height: 44px; }
   .cl-workspace .cl-icon { width: 44px; height: 44px; }
-  .cl-panel { position: static; height: auto; margin: 0 -16px -24px; overflow: visible; border-left: 0; }
+  .cl-panel { position: static; height: auto; margin: 0 -16px -24px; overflow: visible; border: 0; border-radius: 0; }
   .cl-agenda .cl-panel-head { position: static; min-height: 0; padding: 16px 16px 4px; border-bottom: 0; }
   .cl-agenda .cl-panel-head > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .cl-workspace .cl-agenda .cl-panel-head h2 { font-size: var(--font-size-body-medium); }
   .cl-workspace[data-open="true"] .cl-board { display: none; }
   .cl-workspace[data-open="true"] .cl-panel { margin-top: -16px; min-height: 100dvh; }
-  .cl-detail .cl-panel-head { padding: 0 16px 0 4px; }
+  .cl-panel-head { border-radius: 0; }
+  .cl-detail .cl-panel-head { position: sticky; padding: 0 16px 0 4px; }
   .cl-detail .cl-panel-head a { width: 44px; height: 44px; }
   .cl-panel-back { display: grid !important; }
   .cl-panel-close { display: none !important; }
   .cl-detail-body { padding: 20px 16px 32px; }
+}
+/* 320px 폭에서도 날짜 칸이 44px보다 좁아지지 않게 좌우 여백을 줄인다. */
+@media (max-width: 359px) {
+  .cl-board { padding-inline: 4px; }
+  .cl-tools { padding-inline: 12px; }
+  .cl-grid td { padding: 2px 0; }
 }

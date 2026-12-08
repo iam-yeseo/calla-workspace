@@ -87,7 +87,8 @@
 .tk-progress, .tk-checklist-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 16px; }
 .tk-progress-summary { font-size: 15px; font-weight: 700; }
 .tk-note { color: var(--color-text-subtle); font-size: 13px; line-height: 1.5; }
-.tk-workspace ul.tk-checklist { display: grid; margin: 0; padding: 0; list-style: none; }
+.tk-workspace ul.tk-checklist { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.tk-checklist li.tk-check-editing { display: grid; grid-template-columns: minmax(0, 1fr); }
 .tk-checklist li { display: flex; align-items: center; gap: 4px; min-height: 44px; }
 .tk-check { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 44px; cursor: pointer; }
 .tk-check input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -110,7 +111,7 @@
 .tk-check-add button, .tk-check-edit button { flex: none; white-space: nowrap; }
 .tk-check-add button { min-height: 44px; border: 1px solid var(--color-border-primary); }
 .tk-check-add button:disabled { opacity: .55; }
-.tk-check-edit { flex: 1; align-items: center; padding-block: 4px; }
+.tk-check-edit { flex: 1; align-items: center; min-width: 0; padding-block: 4px; }
 .tk-workspace .tk-check-save, .tk-workspace .tk-check-cancel { flex: none; min-height: 40px; padding: 0 10px; border-radius: var(--radius-medium); font-size: 15px; }
 .tk-workspace .tk-check-save { background: var(--color-button-primary-fill); color: #fff; }
 .tk-workspace .tk-check-cancel { color: var(--color-text-subtle); }

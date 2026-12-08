@@ -154,11 +154,12 @@ interface FeedProps {
   root?: VisibleMessage;
   reply?: VisibleMessage;
   closeHref?: string;
+  listHref?: string;
   fromSearch: boolean;
   rememberThreadOpener: () => void;
 }
 
-function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,fromSearch,rememberThreadOpener}: FeedProps) {
+function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,listHref="#messenger",fromSearch,rememberThreadOpener}: FeedProps) {
   const [editing, setEditing] = useState<VisibleMessage | null>(null);
   const [error,setError] = useState("");
   const [retryRead, setRetryRead] = useState(0);
@@ -288,7 +289,7 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
   return <section className={thread ? "ms-thread" : "ms-conversation"} aria-label={thread ? "스레드" : "대화"}>
     <div className="ms-pane-top">
       <div className="ms-pane-header">
-        <a className={thread ? "ms-tool ms-mobile-back" : "ms-tool ms-mobile-back ms-list-back"} href={thread ? closeHref : "#messenger"} aria-label={thread ? "대화로 돌아가기" : "대화 목록으로"}><ArrowLeft size={19}/></a>
+        <a className={thread ? "ms-tool ms-mobile-back" : "ms-tool ms-mobile-back ms-list-back"} href={thread ? closeHref : listHref} aria-label={thread ? "대화로 돌아가기" : "대화 목록으로"}><ArrowLeft size={19}/></a>
         {thread ? <><h2 tabIndex={-1}>스레드</h2><span className="ms-header-secondary">{conversation.title}</span>
           <a className="ms-tool ms-thread-close" href={closeHref} aria-label="스레드 닫기"><X size={18}/></a></> :
           <><ConversationIcon conversation={conversation} workspace={workspace}/><div className="ms-room-title"><h2 tabIndex={-1} title={conversation.title}>{conversation.title}</h2>
@@ -335,6 +336,11 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
   const [search,setSearch] = useState("");
   const searchPosition = useRef(0);
   const [kind,setKind] = useState("all");
+  // 대화에서 목록으로 돌아갈 때 보고 있던 ‘안 읽음’·직원 필터를 그대로 연다.
+  const [listHref,setListHref] = useState("#messenger");
+  const listQuery = params.toString();
+  const openList = !itemId && !params.has("search") ? "#messenger" + (listQuery ? "?" + listQuery : "") : null;
+  if (openList && openList !== listHref) setListHref(openList);
   const current = workspace.current;
   const {messages,conversations} = workspace.activity;
   const searchMode = !itemId && params.has("search");
@@ -463,7 +469,7 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
     {searchMode ? <SearchPane workspace={workspace} query={search} setQuery={setSearch} position={searchPosition}/> :
       selected ? <>
         <ChatPane key={selected.id} workspace={workspace} conversation={selected} all={all} rows={mainRows}
-          focusId={focusInRoom} fromSearch={fromSearch && !root} rememberThreadOpener={rememberThreadOpener}/>
+          focusId={focusInRoom} fromSearch={fromSearch && !root} listHref={listHref} rememberThreadOpener={rememberThreadOpener}/>
         {root && <ChatPane key={selected.id+":"+root.id} workspace={workspace} conversation={selected} all={all} rows={threadRows}
           root={root} reply={reply} focusId={target?.id} closeHref={closeHref} fromSearch={fromSearch} rememberThreadOpener={rememberThreadOpener}/>}
       </> : <section className="ms-welcome">

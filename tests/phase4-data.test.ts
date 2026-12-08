@@ -165,7 +165,7 @@ test('체크리스트 진행률은 담당자의 체크로만 계산하고 요청
   const [count, frequency, site] = row.checklist.map(item => item.id);
   for (const change of [
     { type: 'toggle', itemId: count, done: true }, { type: 'add', itemId: crypto.randomUUID(), text: '요청자가 추가' },
-    { type: 'edit', itemId: count, text: '요청자가 수정' }, { type: 'remove', itemId: count },
+    { type: 'edit', itemId: count, text: '요청자가 수정', expectedText: '수량 확인' }, { type: 'remove', itemId: count },
   ] as const) await assert.rejects(updateTaskChecklist(sales, id, change));
   assert.equal(findTask(await loadWorkspace(), id).updatedAt, row.updatedAt);
 
@@ -186,7 +186,13 @@ test('체크리스트 진행률은 담당자의 체크로만 계산하고 요청
   row = findTask(await loadWorkspace(), id);
   assert.deepEqual(row.checklist.map(item => item.text), ['수량 확인', '주파수 설정', '현장 테스트', '예비 배터리 확인']);
   assert.equal(row.progress, 25);
-  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트' });
+  // 두 창에서 같은 항목을 고치면 먼저 저장한 문구를 나중 창의 오래된 초안이 덮어쓰지 못한다.
+  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
+  await assert.rejects(
+    updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 송신 테스트', expectedText: '현장 테스트' }),
+    /다른 창에서 이 항목이 수정되었습니다/);
+  // 같은 저장을 다시 보내는 재시도는 충돌이 아니다.
+  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
   await updateTaskChecklist(tech, id, { type: 'remove', itemId: added });
   await updateTaskChecklist(tech, id, { type: 'remove', itemId: added });
   row = findTask(await loadWorkspace(), id);
@@ -222,6 +228,75 @@ test('체크리스트 이전에 저장한 진행률은 이전 값으로 구분�
   assert.deepEqual([row.progress, row.legacyProgress], [0, null]);
   await updateTaskChecklist(sales, legacy.id, { type: 'toggle', itemId, done: true });
   assert.equal(findTask(await loadWorkspace(), legacy.id).progress, 100);
+});
+
+/** 지금 저장소를 체크리스트 도입 직후 버전(v5)으로 되돌려, 이전 버전 탭이 함께 쓰던 상태를 만든다. */
+async function reopenAsV5(factory: IDBFactory, change: (data: ActivityData) => void) {
+  const names = ['configuration', 'employees', 'activity', 'attachmentBlobs'];
+  const rows = await new Promise<unknown[][]>((resolve, reject) => {
+    const open = factory.open('work-os-demo');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(names, 'readonly');
+      const reads = names.map(name => tx.objectStore(name).getAll());
+      tx.oncomplete = () => { db.close(); resolve(reads.map(read => read.result)); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+  change((rows[2][0] as { value: ActivityData }).value);
+  await new Promise<void>((resolve, reject) => {
+    const remove = factory.deleteDatabase('work-os-demo');
+    remove.onerror = () => reject(remove.error);
+    remove.onsuccess = () => resolve();
+  });
+  await new Promise<void>((resolve, reject) => {
+    const open = factory.open('work-os-demo', 5);
+    open.onupgradeneeded = () => names.forEach((name, index) => {
+      const store = open.result.createObjectStore(name, { keyPath: 'id' });
+      rows[index].forEach(row => store.add(row));
+    });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => { open.result.close(); resolve(); };
+  });
+}
+
+test('v5→v6 전환은 이전 버전 탭이 덮어쓴 수동 진행률을 바로잡고 이후 이전 버전의 쓰기를 막는다', async () => {
+  const { database } = mockBrowser();
+  await signIn(sales);
+  const checked = await createTask(sales, request({ title: '체크 항목이 있는 업무', assigneeId: sales, assignedDepartmentId: 'sales', checklist: ['가', '나', '다'] }));
+  const empty = await createTask(sales, request({ title: '체크 항목이 없는 업무', assigneeId: sales, assignedDepartmentId: 'sales' }));
+  const first = findTask(await loadWorkspace(), checked).checklist[0].id;
+  await updateTaskChecklist(sales, checked, { type: 'toggle', itemId: first, done: true });
+  const before = await savedActivity(database);
+
+  // 이전 버전 탭은 체크리스트를 모른 채 같은 업무에 수동 진행률을 저장한다.
+  await reopenAsV5(database, data => {
+    data.tasks.find(task => task.id === checked)!.progress = 50;
+    Object.assign(data.tasks.find(task => task.id === empty)!, { progress: 40, status: '진행 중' });
+  });
+  const view = await loadWorkspace();
+  assert.equal(view.current?.id, sales, '전환 뒤에도 로그인한 계정을 유지한다');
+  let row = findTask(view, checked);
+  assert.deepEqual([row.progress, row.legacyProgress, row.checklist.length], [33, null, 3], '체크 항목이 있으면 항목 기준으로 다시 계산한다');
+  row = findTask(view, empty);
+  assert.deepEqual([row.progress, row.legacyProgress, row.status], [40, 40, '진행 중'], '항목 없이 남은 수동 값은 이전 진행률로 보존한다');
+  row = findTask(view, 'task-sales-quote');
+  assert.deepEqual([row.progress, row.legacyProgress], [65, 65], '기존 수동 기록은 그대로다');
+  const after = await savedActivity(database);
+  assert.ok(!('checklist' in after.tasks.find(task => task.id === empty)!));
+  assert.equal(after.tasks.length, before.tasks.length);
+  assert.deepEqual(after.messages, before.messages);
+
+  // 전환한 뒤에는 이전 버전(v5)으로 저장소를 열 수 없어 같은 불일치가 다시 생기지 않는다.
+  const stale = await new Promise<DOMException | null>(resolve => {
+    const open = database.open('work-os-demo', 5);
+    open.onerror = () => resolve(open.error);
+    open.onsuccess = () => { open.result.close(); resolve(null); };
+  });
+  assert.equal(stale?.name, 'VersionError');
+  await updateTaskChecklist(sales, checked, { type: 'toggle', itemId: first, done: false });
+  assert.equal(findTask(await loadWorkspace(), checked).progress, 0);
 });
 
 test('요청 검증은 저장 시점의 마감일·소속·활성 상태와 대화 접근권을 반영하고 기존 배정은 보존한다', async () => {

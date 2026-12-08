@@ -119,6 +119,9 @@ export function changeTaskChecklist(context: MessengerContext, taskId: string, c
     } else if (change.type === "edit") {
       const text = checklistText(change.text);
       if (current.text === text) return;
+      if (typeof change.expectedText !== "string" || current.text !== change.expectedText) {
+        throw new Error("다른 창에서 이 항목이 수정되었습니다. 최신 내용을 확인한 후 다시 저장해 주세요.");
+      }
       next = items.map(item => item.id === current.id ? { ...item, text } : item);
     } else {
       throw new Error("체크 항목을 다시 확인해 주세요.");

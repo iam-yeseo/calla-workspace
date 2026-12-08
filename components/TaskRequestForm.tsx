@@ -26,7 +26,8 @@ export function TaskRequestForm({ workspace, params }: { workspace: WorkspaceSna
     return <Unavailable back="#directory" label="직원 목록으로" />;
   }
   const back = params.get("back");
-  let returnUrl = back === "#home" || back?.startsWith("#tasks?") ? back : "#tasks";
+  // 홈(탭 포함)과 업무 목록·상세(필터 포함)에서 온 경우에만 그 주소로 돌아간다.
+  let returnUrl = back && /^#(home|tasks)(?![\w-])/.test(back) && !/^#tasks\/(new|journal)(?![\w-])/.test(back) ? back : "#tasks";
   if (initialEmployee) returnUrl = "#directory/" + encodeURIComponent(initialEmployee.id);
   if (source) returnUrl = "#messenger/" + encodeURIComponent(source.conversationId) + "?message=" + encodeURIComponent(source.messageId);
   return <RequestEditor workspace={workspace} initialEmployee={initialEmployee} source={source} returnUrl={returnUrl} />;
@@ -104,7 +105,7 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
     }
   }
 
-  const originLabel = source ? "대화로 돌아가기" : initialEmployee ? "직원 프로필로" : returnUrl === "#home" ? "홈으로" : "업무 목록으로";
+  const originLabel = source ? "대화로 돌아가기" : initialEmployee ? "직원 프로필로" : returnUrl.startsWith("#home") ? "홈으로" : /^#tasks\/[^?]/.test(returnUrl) ? "업무 상세로" : "업무 목록으로";
   return <section className="request-page">
     <a className="request-back" href={returnUrl}><ArrowLeft size={15} />{originLabel}</a>
     <div className="request-card">

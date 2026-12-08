@@ -137,7 +137,8 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
 
   function latestView() {
     const hash=window.location.hash;
-    return readView(new URLSearchParams(hash.split("?")[1] ?? ""),today);
+    // 날짜 없이 일정 링크로 들어온 경우에도 화면에 보이는 날짜(그 일정의 날짜)를 기준으로 옮긴다.
+    return readView(new URLSearchParams(hash.split("?")[1] ?? ""),fallback);
   }
   function selectDay(day:string, focus:"day"|"agenda"|null = null) {
     if (!isCalendarDate(day)) return;
@@ -179,7 +180,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
     lastLink.current={source,eventId:id,scroll:window.scrollY};
   }
 
-  return <div className="cl-workspace" ref={returnRef} data-open={Boolean(event)}>
+  return <div className="cl-page"><div className="cl-workspace" ref={returnRef} data-open={Boolean(event)}>
     <h1 className="sr-only">캘린더</h1>
     <div className="cl-board">
     <div className="cl-tools">
@@ -251,5 +252,5 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
         </a>
       </li>)}</ul> : <div className="cl-agenda-empty"><List size={20} aria-hidden="true"/><p>{view.types.length ? "선택한 날짜에 일정이 없습니다." : "선택한 일정 유형이 없습니다."}</p></div>}
     </section>}
-  </div>;
+  </div></div>;
 }

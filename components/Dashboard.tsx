@@ -165,7 +165,7 @@ export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot;
                         : <span className="db-channel" aria-hidden="true"><Hash size={18} /></span>}
                       <span className="db-message-text">
                         <strong>{conversation.title}</strong>
-                        <span className="db-message-snippet">{direct || !author ? body : `${author.name}: ${body}`}</span>
+                        <span className="db-message-snippet">{latest.authorId === current?.id ? `나: ${body}` : direct || !author ? body : `${author.name}: ${body}`}</span>
                       </span>
                       <span className="db-message-aside">
                         <time dateTime={latest.createdAt} title={koreanDate.format(sent)}>

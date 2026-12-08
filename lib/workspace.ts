@@ -10,7 +10,7 @@ import {
 } from "./workspace-data";
 
 import { activityForAccount, createActivityData, seoulDate, type ActivityData } from "./activity";
-import { storedActivity, StoredActivityError } from "./stored-activity";
+import { reconcileTaskProgress, storedActivity, StoredActivityError } from "./stored-activity";
 import { addSeedNotifications, monthlySeedEvents, seedMessageAttachments, seedWorkLogs } from "./activity-seed";
 import {
   addNotice, changeNotice, changedShortcut, emptyShortcuts, publicShortcuts,
@@ -40,7 +40,8 @@ export type {
 } from "./communications";
 
 const DATABASE = "work-os-demo";
-const DATABASE_VERSION = 5;
+// v6: 체크리스트 진행률. 버전을 올려 체크리스트를 모르는 이전 버전 탭이 같은 저장소에 쓰지 못하게 한다.
+const DATABASE_VERSION = 6;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
@@ -109,13 +110,14 @@ function migrateShortcuts(configuration: Configuration): Configuration {
   return { ...configuration, roles, shortcuts: configuration.shortcuts ?? emptyShortcuts() };
 }
 
-function migrateStoredActivity(tx: IDBTransaction, fail: (cause: unknown) => void) {
+function migrateStoredActivity(tx: IDBTransaction, fail: (cause: unknown) => void, oldVersion: number) {
   const store = tx.objectStore("activity");
   const config = tx.objectStore("configuration").get("workspace");
   const employees = tx.objectStore("employees").getAll() as IDBRequest<StoredEmployee[]>;
   const previous = store.get("workspace");
   previous.onsuccess = () => {
     try {
+      if (oldVersion < 6) reconcileTaskProgress(previous.result?.value);
       const data = storedActivity(previous.result?.value);
       validateData(config.result, employees.result);
       const demoDate = seoulDate(new Date(config.result.seededAt));
@@ -168,7 +170,7 @@ function openDatabase(existingOnly = false): Promise<IDBDatabase> {
         if (event.oldVersion < 3) db.createObjectStore(BLOBS, { keyPath: "id" });
         // 기존 업무·메시지·첨부·세션을 보존하면서 구버전에서 누락된 시연 데이터만 보강한다.
         if (event.oldVersion >= 2) {
-          migrateStoredActivity(tx, fail);
+          migrateStoredActivity(tx, fail, event.oldVersion);
           return;
         }
         db.createObjectStore("activity", { keyPath: "id" });

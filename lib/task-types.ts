@@ -39,7 +39,8 @@ export interface TaskStatusInput {
 export type ChecklistChange =
   | { type: "add"; itemId: string; text: string }
   | { type: "toggle"; itemId: string; done: boolean }
-  | { type: "edit"; itemId: string; text: string }
+  /** expectedText는 수정을 시작할 때 보던 문구다. 그 사이 다른 창에서 바뀌었으면 저장하지 않는다. */
+  | { type: "edit"; itemId: string; text: string; expectedText: string }
   | { type: "remove"; itemId: string };
 
 export interface WorkLogFields {

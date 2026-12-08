@@ -66,6 +66,22 @@ function notification(row: Row) {
   return id(row.recipientId) && instant(row.createdAt) && (row.checkedAt === null || instant(row.checkedAt));
 }
 
+/**
+ * 체크리스트를 모르는 이전 버전 탭이 같은 저장소에 수동 진행률을 덮어쓴 기록을 버전 전환 때 한 번 맞춘다.
+ * 체크 항목이 있으면 항목이 기준이므로 비율을 다시 계산하고, 항목 없이 수동 값만 남은 업무는
+ * 그 값을 지우지 않고 ‘이전 진행률’로 남긴다.
+ */
+export function reconcileTaskProgress(value: unknown): void {
+  if (!object(value) || !Array.isArray(value.tasks)) return;
+  for (const row of value.tasks) {
+    if (!object(row) || !Array.isArray(row.checklist)) continue;
+    if (!row.checklist.every(item => object(item) && typeof item.done === "boolean")) continue;
+    const items = row.checklist as { done: boolean }[];
+    if (items.length) row.progress = checklistProgress(items);
+    else if (typeof row.progress === "number" && row.progress > 0) delete row.checklist;
+  }
+}
+
 export function storedActivity(value: unknown): ActivityData {
   const valid = object(value)
     && records(value.conversations, conversation) && records(value.messages, message) && records(value.tasks, task)

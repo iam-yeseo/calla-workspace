@@ -99,7 +99,8 @@ function ChecklistEditor({ task, actorId, onChange }: {
   const [failed, setFailed] = useState<ChecklistChange | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  // base는 수정을 시작할 때 보던 문구다. 다른 창에서 같은 항목이 바뀌면 덮어쓰기 전에 알린다.
+  const [editing, setEditing] = useState<{ id: string; text: string; base: string } | null>(null);
   const [announce, setAnnounce] = useState("");
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -132,35 +133,52 @@ function ChecklistEditor({ task, actorId, onChange }: {
     }
   }
   const draftId = useRef("");
-  async function add(event: FormEvent) {
-    event.preventDefault();
+  async function add() {
     const text = draft.trim();
     if (!text) { setError("추가할 항목의 내용을 입력해 주세요."); setFailed(null); addInput.current?.focus(); return; }
-    // 같은 입력을 다시 보낼 때는 같은 ID를 써서 한 건만 만들어지게 한다.
-    draftId.current ||= newRecordId("check");
-    if (await run({ type: "add", itemId: draftId.current, text }) && mounted.current) {
-      draftId.current = ""; setDraft(""); addInput.current?.focus();
+    // 같은 입력을 다시 보낼 때는 같은 ID를 써서 한 건만 만들어지게 한다. 글을 고치면 새 항목으로 본다.
+    const itemId = draftId.current ||= newRecordId("check");
+    if (await run({ type: "add", itemId, text }) && mounted.current) {
+      // 저장하는 사이 이어서 적은 글은 지우지 않는다.
+      if (draftId.current === itemId) { draftId.current = ""; setDraft(""); }
+      addInput.current?.focus();
     }
   }
-  async function saveEdit(event: FormEvent) {
-    event.preventDefault();
-    if (!editing) return;
+  // 충돌은 내가 저장 중인 변경이 아니라 저장된 문구와 비교한다.
+  const savedItem = editing ? task.checklist.find(item => item.id === editing.id) : undefined;
+  const editConflict = Boolean(editing && savedItem && savedItem.text !== editing.base && savedItem.text !== editing.text.trim());
+  async function saveEdit() {
+    if (!editing || editConflict) return;
     const text = editing.text.trim();
     if (!text) { setError("체크 항목의 내용을 입력해 주세요."); setFailed(null); return; }
-    if (await run({ type: "edit", itemId: editing.id, text }) && mounted.current) setEditing(null);
+    const sent = editing;
+    if (await run({ type: "edit", itemId: sent.id, text, expectedText: sent.base }) && mounted.current) {
+      setEditing(now => now === sent ? null : now);
+    }
+  }
+  /** 다시 시도는 실패한 뒤 고친 글을 버리지 않도록 지금 입력란에 있는 내용으로 보낸다. */
+  function retry() {
+    if (!failed) return;
+    if (failed.type === "add") void add();
+    else if (failed.type === "edit" && editing?.id === failed.itemId) void saveEdit();
+    else void run(failed);
   }
   const waiting = Boolean(pending?.saving);
   const full = items.length >= CHECKLIST_MAX_ITEMS;
   return <div className="tk-check-editor">
     {items.length ? <ul className="tk-checklist">
       {items.map(item => editing?.id === item.id
-        ? <li key={item.id}><form className="tk-check-edit" onSubmit={saveEdit} aria-label="체크 항목 수정">
+        ? <li key={item.id} className="tk-check-editing"><form className="tk-check-edit" onSubmit={event => { event.preventDefault(); void saveEdit(); }} aria-label="체크 항목 수정">
             <input autoFocus aria-label="체크 항목 내용" value={editing.text} maxLength={CHECKLIST_TEXT_MAX} disabled={waiting}
-              onChange={event => setEditing({ id: item.id, text: event.target.value })}
-              onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); setEditing(null); setError(""); } }} />
-            <button type="submit" className="tk-check-save" disabled={waiting}>저장</button>
-            <button type="button" className="tk-check-cancel" onClick={() => { setEditing(null); setError(""); }}>취소</button>
-          </form></li>
+              onChange={event => setEditing({ ...editing, text: event.target.value })}
+              onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); setEditing(null); setError(""); setFailed(null); } }} />
+            <button type="submit" className="tk-check-save" disabled={waiting || editConflict}>저장</button>
+            <button type="button" className="tk-check-cancel" onClick={() => { setEditing(null); setError(""); setFailed(null); }}>취소</button>
+          </form>
+          {editConflict && <div className="tk-conflict" role="status">
+            <p>다른 창에서 이 항목이 ‘{savedItem?.text}’(으)로 수정되었습니다.</p>
+            <button type="button" onClick={() => { setEditing({ ...editing, base: savedItem?.text ?? editing.base }); setError(""); setFailed(null); }}>최신 내용 확인하고 계속 수정</button>
+          </div>}</li>
         : <li key={item.id} data-done={item.done}>
             <label className="tk-check">
               <input type="checkbox" checked={item.done} disabled={waiting}
@@ -169,22 +187,23 @@ function ChecklistEditor({ task, actorId, onChange }: {
               <span className="tk-check-text">{item.text}</span>
             </label>
             <button type="button" className="tk-check-icon" aria-label={`‘${item.text}’ 수정`} title="수정" disabled={waiting}
-              onClick={() => { setEditing({ id: item.id, text: item.text }); setError(""); setFailed(null); }}><Pencil size={18} aria-hidden="true" /></button>
+              onClick={() => { setEditing({ id: item.id, text: item.text, base: item.text }); setError(""); setFailed(null); }}><Pencil size={18} aria-hidden="true" /></button>
             <button type="button" className="tk-check-icon" aria-label={`‘${item.text}’ 삭제`} title="삭제" disabled={waiting}
               onClick={() => { void run({ type: "remove", itemId: item.id }); }}><Trash2 size={18} aria-hidden="true" /></button>
           </li>)}
     </ul> : <p className="tk-check-empty">등록된 체크 항목이 없습니다.</p>}
-    <form className="tk-check-add" onSubmit={add} aria-label="체크 항목 추가" noValidate>
+    {editing && !savedItem && <div className="tk-conflict" role="status">
+      <p>수정하던 항목이 다른 창에서 삭제되었습니다. 입력하던 내용: ‘{editing.text}’</p>
+      <button type="button" onClick={() => { setEditing(null); setError(""); setFailed(null); }}>확인</button>
+    </div>}
+    <form className="tk-check-add" onSubmit={event => { event.preventDefault(); void add(); }} aria-label="체크 항목 추가" noValidate>
       <input ref={addInput} aria-label="추가할 체크 항목" placeholder="추가할 항목을 입력하세요" value={draft} maxLength={CHECKLIST_TEXT_MAX}
         disabled={full} onChange={event => { setDraft(event.target.value); draftId.current = ""; if (error && !failed) setError(""); }} />
       <button type="submit" disabled={full || waiting}><Plus size={18} aria-hidden="true" />추가</button>
     </form>
     {full && <p className="tk-note">체크 항목은 {CHECKLIST_MAX_ITEMS}개까지 등록할 수 있습니다.</p>}
     {error && <div className="tk-error tk-check-error" role="alert"><p>{error}</p>
-      {failed && <button type="button" onClick={() => { void run(failed).then(ok => {
-        if (ok && mounted.current && failed.type === "add") { draftId.current = ""; setDraft(""); }
-        if (ok && mounted.current && failed.type === "edit") setEditing(null);
-      }); }}>다시 시도</button>}</div>}
+      {failed && <button type="button" onClick={retry}>다시 시도</button>}</div>}
     <p className="sr-only" role="status">{announce}</p>
   </div>;
 }
