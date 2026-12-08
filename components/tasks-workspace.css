@@ -115,7 +115,7 @@
 .tk-workspace .tk-check-save, .tk-workspace .tk-check-cancel { flex: none; min-height: 40px; padding: 0 10px; border-radius: var(--radius-medium); font-size: 15px; }
 .tk-workspace .tk-check-save { background: var(--color-button-primary-fill); color: #fff; }
 .tk-workspace .tk-check-cancel { color: var(--color-text-subtle); }
-.tk-check-error { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-medium); background: var(--color-surface-danger-subtler); font-size: 15px; }
+.tk-check-error { min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-medium); background: var(--color-surface-danger-subtler); font-size: 15px; }
 .tk-workspace .tk-check-error button { min-height: 36px; padding: 0 10px; border: 1px solid var(--color-danger-50); border-radius: var(--radius-medium); background: #fff; color: var(--color-text-danger); font-size: 15px; }
 .tk-status-form { display: grid; gap: 6px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--color-divider-gray-light); }
 .tk-status-form h3 { color: var(--color-text-basic); font-weight: 700; }
@@ -126,7 +126,7 @@
 .tk-status-form .tk-save:disabled { cursor: default; opacity: .54; }
 .tk-status-form .tk-error, .tk-status-form .tk-success { margin-top: 4px; font-size: 15px; }
 .tk-success { display: flex; align-items: center; gap: 6px; color: var(--color-text-success); }
-.tk-conflict { margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-medium); background: var(--color-surface-warning-subtler); color: var(--color-warning-70); font-size: 15px; }
+.tk-conflict { min-width: 0; overflow-wrap: anywhere; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-medium); background: var(--color-surface-warning-subtler); color: var(--color-warning-70); font-size: 15px; }
 .tk-workspace .tk-conflict button { min-height: 40px; color: var(--color-text-basic); text-decoration: underline; }
 
 @container (max-width: 880px) {

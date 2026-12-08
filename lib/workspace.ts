@@ -120,17 +120,21 @@ function migrateStoredActivity(tx: IDBTransaction, fail: (cause: unknown) => voi
       if (oldVersion < 6) reconcileTaskProgress(previous.result?.value);
       const data = storedActivity(previous.result?.value);
       validateData(config.result, employees.result);
-      const demoDate = seoulDate(new Date(config.result.seededAt));
-      if (data.workLogs === undefined) {
-        const ids = new Set(employees.result.map(person => person.id));
-        data.workLogs = seedWorkLogs(demoDate).filter(log => ids.has(log.authorId));
+      // 일지·월간 일정·초기 알림·바로가기 권한은 v5까지의 이관에서 한 번만 보강한다. v5에서 올라올 때 다시
+      // 실행하면 관리자가 그 뒤에 직접 회수한 권한을 되살리므로, v5→v6은 업무 진행률만 맞춘다.
+      if (oldVersion < 5) {
+        const demoDate = seoulDate(new Date(config.result.seededAt));
+        if (data.workLogs === undefined) {
+          const ids = new Set(employees.result.map(person => person.id));
+          data.workLogs = seedWorkLogs(demoDate).filter(log => ids.has(log.authorId));
+        }
+        if (data.events.some(item => item.id === "event-company-demo")) {
+          const existing = new Set(data.events.map(item => item.id));
+          data.events.push(...monthlySeedEvents(demoDate).filter(item => !existing.has(item.id)));
+        }
+        addSeedNotifications(data, employees.result);
+        tx.objectStore("configuration").put(migrateShortcuts(config.result));
       }
-      if (data.events.some(item => item.id === "event-company-demo")) {
-        const existing = new Set(data.events.map(item => item.id));
-        data.events.push(...monthlySeedEvents(demoDate).filter(item => !existing.has(item.id)));
-      }
-      addSeedNotifications(data, employees.result);
-      tx.objectStore("configuration").put(migrateShortcuts(config.result));
       store.put({ id: "workspace", value: data });
     } catch (cause) {
       fail(cause);

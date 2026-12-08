@@ -28,6 +28,15 @@ function timestamp(value: string) {
   return dateKey.format(date) === dateKey.format(new Date()) ? timeFormat.format(date) : dayFormat.format(date);
 }
 
+// 대화에서 돌아갈 목록 주소. 업무 작성처럼 메신저 밖을 다녀와도 남도록 이 탭에 직원별로 적어 둔다.
+const listKey = (employeeId: string) => "work-os.messenger-list." + employeeId;
+function rememberedList(employeeId: string | undefined) {
+  try {
+    const saved = employeeId ? window.sessionStorage.getItem(listKey(employeeId)) : null;
+    return saved && /^#messenger(\?|$)/.test(saved) ? saved : "#messenger";
+  } catch { return "#messenger"; }
+}
+
 function conversationHref(id: string, options: Record<string, string> = {}) {
   const query = new URLSearchParams(options).toString();
   return "#messenger/" + encodeURIComponent(id) + (query ? "?" + query : "");
@@ -337,10 +346,15 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
   const searchPosition = useRef(0);
   const [kind,setKind] = useState("all");
   // 대화에서 목록으로 돌아갈 때 보고 있던 ‘안 읽음’·직원 필터를 그대로 연다.
-  const [listHref,setListHref] = useState("#messenger");
+  const ownerId = workspace.current?.id;
+  const [listHref,setListHref] = useState(() => rememberedList(ownerId));
   const listQuery = params.toString();
   const openList = !itemId && !params.has("search") ? "#messenger" + (listQuery ? "?" + listQuery : "") : null;
   if (openList && openList !== listHref) setListHref(openList);
+  useEffect(() => {
+    if (!openList || !ownerId) return;
+    try { window.sessionStorage.setItem(listKey(ownerId), openList); } catch { /* 저장하지 못하면 이번 화면에서만 기억한다. */ }
+  }, [openList, ownerId]);
   const current = workspace.current;
   const {messages,conversations} = workspace.activity;
   const searchMode = !itemId && params.has("search");

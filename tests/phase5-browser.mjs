@@ -123,13 +123,16 @@ async function transferredNotifications(page) {
   await openCenter(page);
   await notificationRow(page, unchecked).getByText('미확인', { exact: true }).waitFor();
   await notificationRow(page, dm).getByText('미확인', { exact: true }).waitFor();
+  // 알림을 열면 배지가 한 건 줄어든다. 갱신 전 값을 기준으로 삼지 않도록 줄어든 뒤의 수를 쓴다.
+  const countBeforeOpen = await unreadCount(page);
   const [oldNotificationHash] = await Promise.all([
     page.waitForEvent('framenavigated', frame => frame === page.mainFrame() && new URL(frame.url()).hash.startsWith('#notifications/')).then(frame => new URL(frame.url()).hash),
     notificationRow(page, previouslyOpened).click(),
   ]);
   assert.match(oldNotificationHash, /^#notifications\/.+/);
   await message(page, oldId).waitFor();
-  const countBeforeTransfer = await unreadCount(page);
+  const countBeforeTransfer = countBeforeOpen - 1;
+  await expectCount(page, countBeforeTransfer);
   await switchTo(page, '한서윤', '이정민');
   await go(page, '#admin');
   await main(page).getByRole('button', { name: '한서윤 계정 수정' }).click();

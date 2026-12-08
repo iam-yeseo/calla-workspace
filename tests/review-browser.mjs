@@ -192,6 +192,29 @@ async function calendarOnTablet(page) {
   await page.getByRole('checkbox', { name: '개인 일정' }).click();
   await main(page).getByRole('heading', { level: 2, name: seoulMonth(-1) }).waitFor();
   assert.match(hash(page), /types=department%2Ccompany/);
+
+  // 낮은 화면에서 달력 아래에 상세가 열려도 패널 머리글이 보이고, 닫으면 같은 날짜의 그 일정으로 돌아온다.
+  await page.setViewportSize({ width: 768, height: 550 });
+  await go(page, '#calendar');
+  await main(page).getByRole('button', { name: '다음 달' }).click();
+  await main(page).getByRole('button', { name: '오늘', exact: true }).click();
+  const agenda = main(page).getByRole('region', { name: '선택한 날짜 일정' });
+  const link = agenda.getByRole('link').first();
+  const title = (await link.locator('strong').innerText()).trim();
+  const selected = hash(page);
+  await link.click();
+  const detail = main(page).getByRole('region', { name: '일정 상세' });
+  await detail.getByRole('heading', { level: 2, name: title }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.tagName === 'H2' && window.scrollY > 0);
+  const head = await detail.locator('.cl-panel-head').boundingBox();
+  const bar = await page.getByRole('banner').boundingBox();
+  assert.ok(head.y >= bar.y + bar.height && head.y + head.height <= 550 / 2, `상세 머리글 위치 ${Math.round(head.y)}px`);
+  assert.ok(await detail.getByRole('heading', { level: 2, name: title }).isVisible());
+  await detail.getByRole('link', { name: '캘린더로 돌아가기' }).last().click();
+  await page.waitForURL(url => url.hash === selected);
+  await page.waitForFunction(text => document.activeElement?.closest('.cl-agenda-list') && document.activeElement.textContent.includes(text), title);
+  const origin = await agenda.getByRole('link').first().boundingBox();
+  assert.ok(origin.y >= 0 && origin.y + origin.height <= 550, '닫은 뒤 눌렀던 일정 링크가 화면 안에 있다');
 }
 
 async function narrowPhone(page) {
@@ -219,6 +242,54 @@ async function narrowPhone(page) {
   await fits(page, '320px 체크 항목 수정');
   await cancel.tap();
   await checks.getByRole('checkbox').first().waitFor();
+
+  // 다른 창이 공백 없는 긴 문구로 바꾸거나 항목을 지워도 충돌 안내와 버튼이 화면 안에 있다.
+  // 줄바꿈 기회가 없는 영문·숫자 72자(하이픈·빗금이 있으면 브라우저가 그 자리에서 줄을 바꾼다).
+  const model = 'WIRELESSMICRECEIVER4CHMODELX2026'.repeat(3).slice(0, 72);
+  assert.equal(model.length, 72);
+  const field = checks.getByRole('textbox', { name: '체크 항목 내용' });
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(10000);
+  await go(other, '#tasks/task-sales-quote');
+  const otherChecks = other.getByRole('main').getByRole('region', { name: '체크리스트' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.bringToFront();
+    await checks.getByRole('button', { name: /수정$/ }).click();
+    await field.fill('LONGDRAFTTEXT'.repeat(6).slice(0, 72));
+    await other.bringToFront();
+    await otherChecks.getByRole('button', { name: /수정$/ }).click();
+    await otherChecks.getByRole('textbox', { name: '체크 항목 내용' }).fill(model + width);
+    await otherChecks.getByRole('button', { name: '저장', exact: true }).click();
+    await otherChecks.getByRole('checkbox', { name: model + width, exact: true }).waitFor();
+    await otherChecks.getByRole('status').filter({ hasText: '체크 항목을 수정했습니다.' }).waitFor({ state: 'attached' });
+    await page.bringToFront();
+    const notice = checks.getByRole('status').filter({ hasText: '다른 창에서 이 항목이' });
+    await notice.waitFor();
+    const confirm = notice.getByRole('button', { name: '최신 내용 확인하고 계속 수정' });
+    for (const box of [await notice.boundingBox(), await confirm.boundingBox()]) {
+      assert.ok(box.x >= 0 && box.x + box.width <= width, `${width}px 충돌 안내가 화면 안에 있다`);
+    }
+    await fits(page, `${width}px 체크 항목 충돌 안내`);
+    await confirm.tap();
+    await notice.waitFor({ state: 'detached' });
+    if (width === 320) { await checks.getByRole('button', { name: '취소', exact: true }).tap(); continue; }
+    // 수정하던 항목을 다른 창이 지운 경우
+    await other.bringToFront();
+    await otherChecks.getByRole('button', { name: /삭제$/ }).click();
+    await otherChecks.getByText('등록된 체크 항목이 없습니다.').waitFor();
+    await page.bringToFront();
+    const removed = checks.getByRole('status').filter({ hasText: '수정하던 항목이 다른 창에서 삭제되었습니다.' });
+    await removed.waitFor();
+    const ok = removed.getByRole('button', { name: '확인', exact: true });
+    for (const box of [await removed.boundingBox(), await ok.boundingBox()]) {
+      assert.ok(box.x >= 0 && box.x + box.width <= width, '삭제 안내가 화면 안에 있다');
+    }
+    await fits(page, `${width}px 삭제 안내`);
+    await ok.tap();
+    await removed.waitFor({ state: 'detached' });
+  }
+  await other.close();
 }
 
 async function returnToLists(page) {
@@ -245,6 +316,25 @@ async function returnToLists(page) {
   await main(page).getByRole('link', { name: '대화 목록으로' }).click();
   await page.waitForURL(/#messenger\?filter=unread$/);
   assert.equal(await list.getByRole('link', { name: '안 읽음' }).getAttribute('aria-current'), 'page');
+
+  // 메시지에서 업무 작성을 열었다가 취소해도 대화를 거쳐 ‘안 읽음’ 목록으로 돌아온다.
+  await list.locator('.ms-channel-link').first().click();
+  const chat = main(page).getByRole('region', { name: '대화', exact: true });
+  await chat.waitFor();
+  const conversation = hash(page);
+  await chat.getByRole('button', { name: '메시지 메뉴' }).last().click();
+  await page.getByRole('button', { name: '업무 생성' }).click();
+  await main(page).getByRole('heading', { level: 1, name: '업무 요청 작성' }).waitFor();
+  await main(page).getByRole('link', { name: '취소하고 대화로 돌아가기' }).click();
+  await page.waitForURL(url => url.hash.startsWith(conversation));
+  await main(page).getByRole('link', { name: '대화 목록으로' }).click();
+  await page.waitForURL(/#messenger\?filter=unread$/);
+  assert.equal(await list.getByRole('link', { name: '안 읽음' }).getAttribute('aria-current'), 'page');
+  // 새로고침한 뒤 대화에서 돌아와도 같은 목록이다.
+  await go(page, conversation);
+  await page.reload();
+  await main(page).getByRole('link', { name: '대화 목록으로' }).click();
+  await page.waitForURL(/#messenger\?filter=unread$/);
 }
 
 async function requestCancelSidebarAndOwnMessage(page) {

@@ -231,7 +231,7 @@ test('체크리스트 이전에 저장한 진행률은 이전 값으로 구분�
 });
 
 /** 지금 저장소를 체크리스트 도입 직후 버전(v5)으로 되돌려, 이전 버전 탭이 함께 쓰던 상태를 만든다. */
-async function reopenAsV5(factory: IDBFactory, change: (data: ActivityData) => void) {
+async function reopenAsV5(factory: IDBFactory, change: (data: ActivityData, configuration: { roles: { id: string; grants: { permission: string }[] }[] }) => void) {
   const names = ['configuration', 'employees', 'activity', 'attachmentBlobs'];
   const rows = await new Promise<unknown[][]>((resolve, reject) => {
     const open = factory.open('work-os-demo');
@@ -244,7 +244,7 @@ async function reopenAsV5(factory: IDBFactory, change: (data: ActivityData) => v
       tx.onabort = () => { db.close(); reject(tx.error); };
     };
   });
-  change((rows[2][0] as { value: ActivityData }).value);
+  change((rows[2][0] as { value: ActivityData }).value, rows[0][0] as Parameters<typeof change>[1]);
   await new Promise<void>((resolve, reject) => {
     const remove = factory.deleteDatabase('work-os-demo');
     remove.onerror = () => reject(remove.error);
@@ -271,9 +271,13 @@ test('v5→v6 전환은 이전 버전 탭이 덮어쓴 수동 진행률을 바�
   const before = await savedActivity(database);
 
   // 이전 버전 탭은 체크리스트를 모른 채 같은 업무에 수동 진행률을 저장한다.
-  await reopenAsV5(database, data => {
+  // 관리자는 v5에서 시스템 관리자 역할의 ‘외부 바로가기 관리’ 권한만 직접 회수해 두었다.
+  await reopenAsV5(database, (data, configuration) => {
     data.tasks.find(task => task.id === checked)!.progress = 50;
     Object.assign(data.tasks.find(task => task.id === empty)!, { progress: 40, status: '진행 중' });
+    const role = configuration.roles.find(item => item.id === 'admin')!;
+    assert.ok(role.grants.some(grant => grant.permission === 'shortcuts.manage'));
+    role.grants = role.grants.filter(grant => grant.permission !== 'shortcuts.manage');
   });
   const view = await loadWorkspace();
   assert.equal(view.current?.id, sales, '전환 뒤에도 로그인한 계정을 유지한다');
@@ -287,6 +291,9 @@ test('v5→v6 전환은 이전 버전 탭이 덮어쓴 수동 진행률을 바�
   assert.ok(!('checklist' in after.tasks.find(task => task.id === empty)!));
   assert.equal(after.tasks.length, before.tasks.length);
   assert.deepEqual(after.messages, before.messages);
+  // v5→v6은 업무 진행률만 맞춘다. 일정·알림을 다시 보강하지 않고 역할 설정도 건드리지 않는다.
+  assert.deepEqual(after.events, before.events);
+  assert.deepEqual([after.taskNotifications, after.messageNotifications], [before.taskNotifications, before.messageNotifications]);
 
   // 전환한 뒤에는 이전 버전(v5)으로 저장소를 열 수 없어 같은 불일치가 다시 생기지 않는다.
   const stale = await new Promise<DOMException | null>(resolve => {
@@ -297,6 +304,10 @@ test('v5→v6 전환은 이전 버전 탭이 덮어쓴 수동 진행률을 바�
   assert.equal(stale?.name, 'VersionError');
   await updateTaskChecklist(sales, checked, { type: 'toggle', itemId: first, done: false });
   assert.equal(findTask(await loadWorkspace(), checked).progress, 0);
+  const manager = await signIn(admin);
+  assert.ok(!manager.capabilities.includes('shortcuts.manage'), '회수한 권한은 전환 뒤에도 회수된 상태다');
+  for (const kept of ['employees.manage', 'permissions.manage', 'workspace.reset'] as const) assert.ok(manager.capabilities.includes(kept));
+  assert.equal((await loadWorkspace()).capabilities.includes('shortcuts.manage'), false, '다시 열어도 되살아나지 않는다');
 });
 
 test('요청 검증은 저장 시점의 마감일·소속·활성 상태와 대화 접근권을 반영하고 기존 배정은 보존한다', async () => {

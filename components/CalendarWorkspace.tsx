@@ -49,13 +49,20 @@ function dayTime(event:VisibleEvent, day:string) {
 
 function EventDetail({event, day, back, fromHome}: {event:VisibleEvent;day:string;back:string;fromHome:boolean}) {
   const title = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const start = new Date(event.startAt), end = new Date(event.endAt);
   const backLabel = fromHome ? "홈으로 돌아가기" : "캘린더로 돌아가기";
   useEffect(()=>{
-    const frame = requestAnimationFrame(()=>title.current?.focus({preventScroll:true}));
+    const frame = requestAnimationFrame(()=>{
+      title.current?.focus({preventScroll:true});
+      // 본문이 좁아 패널이 달력 아래에 놓인 경우, 열린 상세가 화면 밖에 남지 않게 패널 머리글까지 내린다.
+      const section = panel.current, board = section?.previousElementSibling;
+      if (section && board instanceof HTMLElement && board.offsetHeight > 0
+        && section.offsetTop >= board.offsetTop + board.offsetHeight) section.scrollIntoView({block:"start"});
+    });
     return ()=>cancelAnimationFrame(frame);
   },[event.id]);
-  return <section className="cl-panel cl-detail" aria-label="일정 상세">
+  return <section className="cl-panel cl-detail" aria-label="일정 상세" ref={panel}>
     <header className="cl-panel-head">
       <a className="cl-panel-back" href={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={22} aria-hidden="true"/></a>
       <div><strong>일정 상세</strong><small>{agendaDay.format(dateObject(day))}</small></div>
