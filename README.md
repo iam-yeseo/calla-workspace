@@ -6,7 +6,7 @@
 
 [Work OS 데모 열기](https://iam-yeseo.github.io/calla-workspace/)
 
-`work` 브랜치의 Pages 워크플로가 테스트 후 정적 사이트를 빌드해 게시합니다. 실행 결과는 [GitHub Actions](https://github.com/iam-yeseo/calla-workspace/actions/workflows/pages.yml)에서 확인할 수 있습니다. 이 주소에서 바꾼 계정과 가상 데이터는 해당 브라우저에 저장됩니다.
+저장소의 기본 브랜치에 푸시하면 Pages 워크플로가 테스트 후 정적 사이트를 빌드해 게시합니다. 실행 결과는 [GitHub Actions](https://github.com/iam-yeseo/calla-workspace/actions/workflows/pages.yml)에서 확인할 수 있습니다. 이 주소에서 바꾼 계정과 가상 데이터는 해당 브라우저에 저장됩니다.
 
 ## 로컬에서 실행
 
