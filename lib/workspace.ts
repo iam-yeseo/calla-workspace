@@ -16,8 +16,8 @@ import {
   addNotice, changeNotice, changedShortcut, emptyShortcuts, publicShortcuts,
   type CreateNoticeInput, type UpdateNoticeInput, type NotificationTarget, type ShortcutKind,
 } from "./communications";
-import { addTask, changeTaskProgress, addWorkLog, changeWorkLog } from "./task-commands";
-import type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput } from "./task-types";
+import { addTask, changeTaskChecklist, changeTaskStatus, addWorkLog, changeWorkLog } from "./task-commands";
+import type { ChecklistChange, CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskStatusInput } from "./task-types";
 import {
   appendMessage, attachmentMetadata, directConversation, groupConversation, reactToMessage,
   readMessages, removeMessage, reviseMessage, taskSource, type MessengerContext,
@@ -34,7 +34,7 @@ export type { CatalogKind, EmployeeInput, GrantScopes, PermissionKey, RoleGrant 
 export { AVATARS };
 export type { CatalogEntry, Employee, WorkspaceSnapshot };
 export type { AttachmentMeta, CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
-export type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput, WorkLog } from "./task-types";
+export type { ChecklistChange, ChecklistItem, CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskStatusInput, WorkLog } from "./task-types";
 export type {
   CreateNoticeInput, UpdateNoticeInput, VisibleNotification, NotificationTarget, ShortcutKind, ShortcutSetting, ShortcutSettings,
 } from "./communications";
@@ -574,8 +574,12 @@ export function createTask(actorId: string, input: CreateTaskInput): Promise<str
   return changeActivity(actorId, context => addTask(context, input));
 }
 
-export function updateTaskProgress(actorId: string, taskId: string, input: TaskProgressInput): Promise<void> {
-  return changeActivity(actorId, context => changeTaskProgress(context, taskId, input));
+export function updateTaskStatus(actorId: string, taskId: string, input: TaskStatusInput): Promise<void> {
+  return changeActivity(actorId, context => changeTaskStatus(context, taskId, input));
+}
+
+export function updateTaskChecklist(actorId: string, taskId: string, change: ChecklistChange): Promise<void> {
+  return changeActivity(actorId, context => changeTaskChecklist(context, taskId, change));
 }
 
 export function createWorkLog(actorId: string, input: CreateWorkLogInput): Promise<string> {

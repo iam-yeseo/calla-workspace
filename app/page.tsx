@@ -36,7 +36,10 @@ export default function Home() {
     const nextId = next.current?.id ?? null;
     if (userId.current !== undefined && userId.current !== nextId) {
       focusLogin.current = nextId === null;
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      // Next가 감싼 history.replaceState는 라우터 주소를 뒤늦게 한 번 더 맞춘다. 그 사이 직원이 메뉴를
+      // 눌러 옮긴 해시가 지워지지 않도록 브라우저 원본 메서드로 해시만 비운다.
+      const { workOsNotification: _restore, ...state } = (window.history.state ?? {}) as Record<string, unknown>;
+      History.prototype.replaceState.call(window.history, state, "", window.location.pathname + window.location.search);
       setPanel(null);
       setResetError("");
       setFeedback(null);

@@ -16,9 +16,9 @@ async function go(page, hash) {
 }
 
 async function switchTo(page, from, to) {
-  const header = page.getByRole('banner');
+  const header = page.locator('body');
   await header.getByRole('button', { name: `${from} 계정 메뉴` }).click();
-  await header.getByRole('button', { name: '계정 전환' }).click();
+  await page.getByRole('button', { name: '계정 전환' }).click();
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -50,9 +50,12 @@ async function transfer(page) {
   await page.goto(target);
   await selectAccount(page, '한서윤');
   const main = page.getByRole('main');
-  await main.getByRole('link', { name: '내게 배정된 업무 5건' }).waitFor();
-  await main.getByRole('link', { name: '진행 중인 업무 2건' }).waitFor();
+  // 홈은 내 담당 5건 중 완료 1건을 뺀 미완료 4건을 센다.
+  await main.getByRole('link', { name: '내 미완료 업무 4건' }).waitFor();
+  await main.getByRole('link', { name: '오늘 마감 1건' }).waitFor();
+  await main.getByRole('link', { name: '기한 지남 1건' }).waitFor();
   await main.getByRole('link', { name: '읽지 않은 메시지 4개' }).waitFor();
+  await page.getByRole('navigation', { name: '메인 메뉴' }).getByRole('link', { name: '메신저', exact: true, description: '읽지 않은 메시지 4개' }).waitFor();
   await go(page, oldChannel);
   await expectMessage(page, 'msg-sales-history', historicalSales);
   await denied(page, newChannel, historicalRental);
@@ -139,9 +142,9 @@ async function administration(page) {
   await main.getByRole('button', { name: '한서윤 계정 수정' }).waitFor();
   assert.equal(await main.getByRole('button', { name: '김도현 계정 수정' }).count(), 0);
   assert.equal(await tabs.getByRole('button', { name: '접근 권한' }).count(), 0);
-  const header = page.getByRole('banner');
-  await header.getByRole('button', { name: '서지우 계정 메뉴' }).click();
-  await header.getByRole('button', { name: '로그아웃' }).click();
+  const header = page.locator('body');
+  await page.getByRole('button', { name: '서지우 계정 메뉴' }).click();
+  await page.getByRole('button', { name: '로그아웃' }).click();
   const login = page.getByRole('form', { name: '데모 계정 선택' });
   await login.getByLabel('직원 이름 검색').fill('시연직원');
   await login.getByText('조건에 맞는 직원이 없습니다.').waitFor();
@@ -152,9 +155,23 @@ async function mobileOrganization(page) {
   await selectAccount(page, '한서윤');
   const main = page.getByRole('main');
   const nav = page.getByRole('navigation', { name: '모바일 하단 메뉴' });
-  await main.getByRole('link', { name: '진행 중인 업무 2건' }).tap();
+  const myTasks = main.getByRole('region', { name: '내 업무', exact: true });
+  assert.equal(await myTasks.locator('a[href^="#tasks/task-"]').count(), 4);
+  await main.getByRole('link', { name: '내 미완료 업무 4건' }).tap();
   await main.getByRole('heading', { name: '업무', exact: true }).waitFor();
-  assert.equal(await main.getByRole('region', { name:'업무 목록', exact:true }).locator('a[href^="#tasks/"]').count(), 2);
+  const taskList = main.getByRole('region', { name:'업무 목록', exact:true });
+  assert.equal(await main.getByRole('combobox', { name: '상태 필터' }).inputValue(), 'open');
+  assert.equal(await taskList.locator('a[href^="#tasks/task-"]').count(), 4);
+  assert.equal(await taskList.locator('a[href^="#tasks/task-"]').getByText('완료', { exact: true }).count(), 0);
+  // 업무 화면의 '내게 배정된 업무' 전체는 완료를 포함해 5건이다.
+  await main.getByRole('combobox', { name: '상태 필터' }).selectOption('');
+  await taskList.getByRole('link', { name: '내게 배정된 업무 5건' }).waitFor();
+  assert.equal(await taskList.locator('a[href^="#tasks/task-"]').count(), 5);
+  await nav.getByRole('link', { name: '홈', exact: true }).tap();
+  await myTasks.getByRole('link', { name: /내가 요청/ }).tap();
+  await myTasks.locator('a[href^="#tasks/task-"][href*="filter=requested"]').first().waitFor();
+  assert.equal(await myTasks.locator('a[href^="#tasks/task-"]').count(), 2);
+  assert.equal(await myTasks.getByText('김도현').count() > 0, true);
   await nav.getByRole('link', { name: '더보기' }).tap();
   await main.getByRole('link', { name: '직원 목록' }).tap();
   await main.getByLabel('직원 검색').fill('김도현');
@@ -164,13 +181,18 @@ async function mobileOrganization(page) {
   await main.locator('a[href="#messenger/dm-sales-tech"]').tap();
   await expectMessage(page, 'msg-dm-spec', privateMessage);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  // 대화 화면에는 하단 탭 대신 뒤로 가기가 있다.
+  assert.equal(await nav.isVisible(), false);
+  await main.getByRole('link', { name: '대화 목록으로' }).tap();
   await nav.getByRole('link', { name: '홈', exact: true }).tap();
-  await main.getByRole('heading', { name: '오늘의 일정' }).waitFor();
+  await main.getByRole('heading', { name: '오늘 일정' }).waitFor();
   const event = main.locator('a[href^="#calendar/"]').first();
   const destination = await event.getAttribute('href');
   await event.tap();
   assert.equal(new URL(page.url()).hash, destination);
-  await main.getByText(/^(개인|부서|전사) 일정$/).waitFor();
+  await main.getByRole('region', { name: '일정 상세' }).getByText(/^(개인|부서|전사) 일정$/).waitFor();
+  await main.getByRole('link', { name: '홈으로 돌아가기' }).first().tap();
+  await main.getByRole('heading', { name: '오늘 일정' }).waitFor();
 }
 
 const scenarios = [

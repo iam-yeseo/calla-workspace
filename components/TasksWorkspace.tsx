@@ -2,35 +2,41 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, BookOpenText, CheckCheck, CheckCircle2,
-  ChevronsUp, Circle, CircleDot, CircleEllipsis, ClipboardList, FilterX, MessageSquare,
-  Minus, Plus, RotateCcw, TriangleAlert, X,
+  ArrowLeft, ArrowUpRight, BookOpenText, Check, CheckCheck, ChevronRight, Circle, CircleCheck,
+  FilterX, MessageSquare, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X,
 } from "lucide-react";
-import { seoulDate, type TaskPriority, type TaskStatus, type VisibleTask } from "../lib/activity";
-import { TASK_PRIORITIES as priorities, TASK_STATUSES as statuses } from "../lib/task-types";
-import { loadWorkspace, updateTaskProgress, type WorkspaceSnapshot } from "../lib/workspace";
+import { seoulDate, sortTasksByDue, type TaskPriority, type TaskStatus, type VisibleTask } from "../lib/activity";
+import { newRecordId } from "../lib/admin-policy";
+import {
+  CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX, TASK_PRIORITIES as priorities, TASK_STATUSES as statuses,
+  checklistProgress, type ChecklistChange, type ChecklistItem,
+} from "../lib/task-types";
+import { loadWorkspace, updateTaskChecklist, updateTaskStatus, type WorkspaceSnapshot } from "../lib/workspace";
 import { Unavailable } from "./ActivityWorkspace";
+import { TaskPriorityLabel, TaskProgress, TaskStatusLabel, dueLabel, overdueDays } from "./TaskLabels";
 import "./tasks-workspace.css";
 
 const scopes = { assigned: "내게 배정된 업무", requested: "내가 요청한 업무", all: "관련 업무 전체" };
+/** 좁은 화면의 탭 이름. 읽어 주는 긴 이름에 그대로 들어 있는 말만 쓴다. */
+const shortScopes = { assigned: "배정된 업무", requested: "요청한 업무", all: "전체" } satisfies Record<keyof typeof scopes, string>;
 type Scope = keyof typeof scopes;
 type Due = "" | "today" | "week" | "late" | "on";
+/** status의 "open"은 완료를 뺀 미완료 업무 전체다. 홈의 '내 미완료 업무'가 이 필터로 연다. */
 type Filters = { scope: Scope; employee: string; status: string; priority: string; due: Due; date: string };
 
-const shortDay = new Intl.DateTimeFormat("ko-KR", { timeZone:"Asia/Seoul", month:"numeric", day:"numeric" });
-const fullDay = new Intl.DateTimeFormat("ko-KR", { timeZone:"Asia/Seoul", year:"numeric", month:"long", day:"numeric" });
+const fullDay = new Intl.DateTimeFormat("ko-KR", { timeZone:"Asia/Seoul", month:"long", day:"numeric", weekday:"short" });
 
 function readFilters(params: URLSearchParams, fallbackScope: Scope): Filters {
   const filter = params.get("filter");
   const employee = params.get("employee") ?? "";
-  const status = params.get("status") as TaskStatus | null;
+  const status = params.get("status");
   const priority = params.get("priority") as TaskPriority | null;
   const due = params.get("due") as Due;
   const scope = filter === "progress" || filter === "assigned" ? "assigned" :
     filter === "requested" || filter === "all" ? filter : employee ? "all" : fallbackScope;
   return {
     scope, employee,
-    status: status && statuses.includes(status) ? status : filter === "progress" ? "진행 중" : "",
+    status: status === "open" || statuses.includes(status as TaskStatus) ? status! : filter === "progress" ? "진행 중" : "",
     priority: priority && priorities.includes(priority) ? priority : "",
     due: ["today","week","late","on"].includes(due) ? due : "",
     date: params.get("date") ?? "",
@@ -49,26 +55,146 @@ function listHref(filters: Filters, id?: string) {
   return query.size ? base + "?" + query : base;
 }
 
-function taskStatus(status: TaskStatus) {
-  const Icon = { "대기":Circle, "진행 중":CircleDot, "검토":CircleEllipsis, "완료":CheckCircle2 }[status];
-  return <span className="tk-status" data-status={status}><Icon size={13} aria-hidden="true"/>{status}</span>;
+function longDay(date: string) {
+  const parts = fullDay.formatToParts(new Date(date + "T00:00:00+09:00"));
+  const part = (type: string) => parts.find(row => row.type === type)?.value ?? "";
+  return `${parseInt(part("month"), 10)}월 ${parseInt(part("day"), 10)}일 (${part("weekday")})`;
 }
 
-function taskPriority(priority: TaskPriority) {
-  const Icon = { "낮음":ArrowDown, "보통":Minus, "높음":ArrowUp, "긴급":ChevronsUp }[priority];
-  return <span className="tk-priority" data-priority={priority}><Icon size={13} aria-hidden="true"/>{priority}</span>;
+/** 목록과 상세가 같은 문장으로 진행률을 읽게 한다. */
+function progressSummary(task: Pick<VisibleTask, "checklist" | "progress" | "legacyProgress">) {
+  if (task.legacyProgress !== null) return `이전 진행률 ${task.legacyProgress}%`;
+  const total = task.checklist.length;
+  if (!total) return "체크 항목 없음 · 0%";
+  return `${total}개 중 ${task.checklist.filter(item => item.done).length}개 완료 · ${task.progress}%`;
 }
 
-function ProgressBar({value}: {value:number}) {
-  return <span className="tk-meter"><span className="tk-meter-track" aria-hidden="true"><i style={{width:value+"%"}}/></span><span>{value}%</span></span>;
+function applyChange(items: readonly ChecklistItem[], change: ChecklistChange): ChecklistItem[] {
+  if (change.type === "add") return items.some(item => item.id === change.itemId) ? [...items] : [...items, { id: change.itemId, text: change.text, done: false }];
+  if (change.type === "remove") return items.filter(item => item.id !== change.itemId);
+  return items.map(item => item.id !== change.itemId ? item
+    : change.type === "toggle" ? { ...item, done: change.done } : { ...item, text: change.text });
 }
 
-type ProgressSnapshot = Pick<VisibleTask,"status"|"progress"|"updatedAt">;
-type ProgressDraft = { status:TaskStatus; progress:string; base:string };
+function ReadOnlyChecklist({ items }: { items: readonly ChecklistItem[] }) {
+  return <>
+    {items.length ? <ul className="tk-checklist tk-checklist-read">
+      {items.map(item => <li key={item.id} data-done={item.done}>
+        {item.done ? <CircleCheck size={20} aria-hidden="true" /> : <Circle size={20} aria-hidden="true" />}
+        <span className="sr-only">{item.done ? "완료: " : "미완료: "}</span><span className="tk-check-text">{item.text}</span>
+      </li>)}
+    </ul> : <p className="tk-check-empty">등록된 체크 항목이 없습니다.</p>}
+    <p className="tk-note">체크리스트는 담당자가 관리합니다. 요청자는 진행 상황만 볼 수 있습니다.</p>
+  </>;
+}
 
-function ProgressEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
-  const [draft, setDraft] = useState<ProgressDraft | null>(null);
-  const [recovered, setRecovered] = useState<ProgressSnapshot | null>(null);
+/**
+ * 담당자용 체크리스트. 체크·추가·수정·삭제는 한 건씩 바로 저장한다. 저장에 실패하면 입력한 글과 선택을
+ * 화면에 남기고, 같은 변경을 다시 보낼 수 있게 한다(항목 ID가 같아 재시도해도 한 건만 남는다).
+ */
+function ChecklistEditor({ task, actorId, onChange }: {
+  task: VisibleTask; actorId: string; onChange: (items: ChecklistItem[] | null) => void;
+}) {
+  const [pending, setPending] = useState<{ change: ChecklistChange; base: string; saving: boolean } | null>(null);
+  const [failed, setFailed] = useState<ChecklistChange | null>(null);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  const addInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // 저장한 변경이 조회 결과에 반영될 때까지 화면에 먼저 적용해 체크가 되돌아가 보이지 않게 한다.
+  const overlay = pending && pending.base === task.updatedAt ? pending.change : null;
+  const items = overlay ? applyChange(task.checklist, overlay) : task.checklist;
+  const itemsKey = JSON.stringify(items);
+  useEffect(() => { onChange(overlay ? JSON.parse(itemsKey) as ChecklistItem[] : null); }, [overlay, itemsKey, onChange]);
+
+  async function run(change: ChecklistChange): Promise<boolean> {
+    if (busy.current) return false;
+    busy.current = true;
+    const base = task.updatedAt;
+    setPending({ change, base, saving: true }); setFailed(null); setError(""); setAnnounce("");
+    try {
+      await updateTaskChecklist(actorId, task.id, change);
+      if (mounted.current) setPending({ change, base, saving: false });
+      if (mounted.current) setAnnounce({ add: "체크 항목을 추가했습니다.", toggle: "체크 상태를 저장했습니다.", edit: "체크 항목을 수정했습니다.", remove: "체크 항목을 삭제했습니다." }[change.type]);
+      return true;
+    } catch (cause) {
+      if (mounted.current) {
+        setPending(null); setFailed(change);
+        setError(cause instanceof Error ? cause.message : "체크리스트를 저장하지 못했습니다. 다시 시도해 주세요.");
+      }
+      return false;
+    } finally {
+      busy.current = false;
+    }
+  }
+  const draftId = useRef("");
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) { setError("추가할 항목의 내용을 입력해 주세요."); setFailed(null); addInput.current?.focus(); return; }
+    // 같은 입력을 다시 보낼 때는 같은 ID를 써서 한 건만 만들어지게 한다.
+    draftId.current ||= newRecordId("check");
+    if (await run({ type: "add", itemId: draftId.current, text }) && mounted.current) {
+      draftId.current = ""; setDraft(""); addInput.current?.focus();
+    }
+  }
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    const text = editing.text.trim();
+    if (!text) { setError("체크 항목의 내용을 입력해 주세요."); setFailed(null); return; }
+    if (await run({ type: "edit", itemId: editing.id, text }) && mounted.current) setEditing(null);
+  }
+  const waiting = Boolean(pending?.saving);
+  const full = items.length >= CHECKLIST_MAX_ITEMS;
+  return <div className="tk-check-editor">
+    {items.length ? <ul className="tk-checklist">
+      {items.map(item => editing?.id === item.id
+        ? <li key={item.id}><form className="tk-check-edit" onSubmit={saveEdit} aria-label="체크 항목 수정">
+            <input autoFocus aria-label="체크 항목 내용" value={editing.text} maxLength={CHECKLIST_TEXT_MAX} disabled={waiting}
+              onChange={event => setEditing({ id: item.id, text: event.target.value })}
+              onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); setEditing(null); setError(""); } }} />
+            <button type="submit" className="tk-check-save" disabled={waiting}>저장</button>
+            <button type="button" className="tk-check-cancel" onClick={() => { setEditing(null); setError(""); }}>취소</button>
+          </form></li>
+        : <li key={item.id} data-done={item.done}>
+            <label className="tk-check">
+              <input type="checkbox" checked={item.done} disabled={waiting}
+                onChange={event => { void run({ type: "toggle", itemId: item.id, done: event.target.checked }); }} />
+              <span className="tk-check-box" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
+              <span className="tk-check-text">{item.text}</span>
+            </label>
+            <button type="button" className="tk-check-icon" aria-label={`‘${item.text}’ 수정`} title="수정" disabled={waiting}
+              onClick={() => { setEditing({ id: item.id, text: item.text }); setError(""); setFailed(null); }}><Pencil size={18} aria-hidden="true" /></button>
+            <button type="button" className="tk-check-icon" aria-label={`‘${item.text}’ 삭제`} title="삭제" disabled={waiting}
+              onClick={() => { void run({ type: "remove", itemId: item.id }); }}><Trash2 size={18} aria-hidden="true" /></button>
+          </li>)}
+    </ul> : <p className="tk-check-empty">등록된 체크 항목이 없습니다.</p>}
+    <form className="tk-check-add" onSubmit={add} aria-label="체크 항목 추가" noValidate>
+      <input ref={addInput} aria-label="추가할 체크 항목" placeholder="추가할 항목을 입력하세요" value={draft} maxLength={CHECKLIST_TEXT_MAX}
+        disabled={full} onChange={event => { setDraft(event.target.value); draftId.current = ""; if (error && !failed) setError(""); }} />
+      <button type="submit" disabled={full || waiting}><Plus size={18} aria-hidden="true" />추가</button>
+    </form>
+    {full && <p className="tk-note">체크 항목은 {CHECKLIST_MAX_ITEMS}개까지 등록할 수 있습니다.</p>}
+    {error && <div className="tk-error tk-check-error" role="alert"><p>{error}</p>
+      {failed && <button type="button" onClick={() => { void run(failed).then(ok => {
+        if (ok && mounted.current && failed.type === "add") { draftId.current = ""; setDraft(""); }
+        if (ok && mounted.current && failed.type === "edit") setEditing(null);
+      }); }}>다시 시도</button>}</div>}
+    <p className="sr-only" role="status">{announce}</p>
+  </div>;
+}
+
+type StatusSnapshot = Pick<VisibleTask,"status"|"updatedAt">;
+
+/** 업무 상태는 체크리스트 진행률과 따로 담당자가 바꾼다. */
+function StatusEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
+  const [draft, setDraft] = useState<{ status:TaskStatus; base:TaskStatus } | null>(null);
+  const [recovered, setRecovered] = useState<StatusSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -80,35 +206,26 @@ function ProgressEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
     return () => { mounted.current = false; };
   }, []);
   const latest = recovered && recovered.updatedAt > task.updatedAt ? recovered : task;
-  const fields = draft ?? {status:latest.status,progress:String(latest.progress),base:latest.updatedAt};
-  const fixed = fields.status === "대기" || fields.status === "완료";
-  const conflict = Boolean(draft && draft.base !== latest.updatedAt);
-  const modified = fields.status !== latest.status || fields.progress !== String(latest.progress);
+  const status = draft?.status ?? latest.status;
+  // 체크만 바뀐 경우는 충돌로 보지 않는다. 다른 곳에서 상태가 바뀌었을 때만 다시 확인받는다.
+  const conflict = Boolean(draft && draft.base !== latest.status);
+  const modified = status !== latest.status;
 
-  function change(status:TaskStatus, progress:string) {
-    setDraft({...fields, status, progress:status==="완료" ? "100" : status==="대기" ? "0" : progress});
-    setError(""); setSaved("");
-  }
   async function save(event:FormEvent) {
     event.preventDefault();
     if (inFlight.current || !draft || conflict || lostAccess) return;
-    const progress = Number(fields.progress);
-    if (!fields.progress.trim() || !Number.isInteger(progress) || progress<0 || progress>100) {
-      setError("진행률은 0~100 사이의 정수로 입력하세요.");
-      return;
-    }
     inFlight.current = true; setBusy(true); setError(""); setSaved("");
     try {
-      await updateTaskProgress(actorId,task.id,{status:fields.status,progress,expectedUpdatedAt:draft.base});
-      if (mounted.current) { setDraft(null); setRecovered(null); setSaved("진행 상태를 저장했습니다."); }
+      await updateTaskStatus(actorId,task.id,{status,expectedUpdatedAt:latest.updatedAt});
+      if (mounted.current) { setDraft(null); setRecovered(null); setSaved("업무 상태를 저장했습니다."); }
     } catch (cause) {
       if (!mounted.current) return;
-      setError(cause instanceof Error ? cause.message : "진행 상태를 저장하지 못했습니다. 다시 시도해 주세요.");
+      setError(cause instanceof Error ? cause.message : "업무 상태를 저장하지 못했습니다. 다시 시도해 주세요.");
       try {
         const fresh = await loadWorkspace();
         if (!mounted.current) return;
         const current = fresh.current?.id === actorId && fresh.activity.tasks.find(row => row.id === task.id);
-        if (current && current.assigneeId === actorId) setRecovered({status:current.status,progress:current.progress,updatedAt:current.updatedAt});
+        if (current && current.assigneeId === actorId) setRecovered({status:current.status,updatedAt:current.updatedAt});
         else setLostAccess(true);
       } catch { /* 다음 저장 시 현재 계정과 버전을 다시 확인한다. */ }
     } finally {
@@ -117,28 +234,33 @@ function ProgressEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
     }
   }
   if (lostAccess) return <p role="alert" className="tk-error">현재 계정으로 이 업무를 수정할 수 없습니다.</p>;
-  return <form className="tk-progress-form" aria-label="업무 진행 상태 변경" onSubmit={save} noValidate>
-    <h3>진행 상태 변경</h3>
-    <div className="tk-progress-fields">
-      <label>업무 상태<select value={fields.status} disabled={busy} onChange={event=>change(event.target.value as TaskStatus,fields.progress)}>
-        {statuses.map(status=><option key={status}>{status}</option>)}
+  return <form className="tk-status-form" aria-label="업무 상태 변경" onSubmit={save} noValidate>
+    <h3>업무 상태 변경</h3>
+    <p className="tk-note">업무 상태는 체크리스트 진행률과 따로 관리합니다.</p>
+    <div className="tk-status-fields">
+      <label>업무 상태<select value={status} disabled={busy} onChange={event=>{
+        setDraft({status:event.target.value as TaskStatus,base:draft?.base ?? latest.status}); setError(""); setSaved("");
+      }}>
+        {statuses.map(value=><option key={value}>{value}</option>)}
       </select></label>
-      <label>진행률 (%)<input type="number" inputMode="numeric" value={fields.progress} step={1} min={0} max={100}
-        disabled={fixed || busy} onChange={event=>change(fields.status,event.target.value)}/></label>
+      <button className="tk-save" type="submit" disabled={busy || conflict || !modified}>{busy ? "저장 중…" : "상태 저장"}</button>
     </div>
-    {fixed && <p className="tk-form-hint">{fields.status === "완료" ? "완료 시 진행률은 100%로 저장됩니다." : "대기 상태의 진행률은 0%입니다."}</p>}
     {error && <p role="alert" className="tk-error">{error}</p>}
     {conflict && !busy && <div className="tk-conflict" role="status">
-      <p>다른 변경 사항이 있습니다. 현재 저장값은 {latest.status} · {latest.progress}%입니다.</p>
-      <button type="button" onClick={()=>{setDraft({...fields,base:latest.updatedAt});setError("");}}>최신값 확인하고 계속 편집</button>
+      <p>다른 변경 사항이 있습니다. 현재 저장된 상태는 {latest.status}입니다.</p>
+      <button type="button" onClick={()=>{setDraft({status,base:latest.status});setError("");}}>최신값 확인하고 계속 편집</button>
     </div>}
-    {saved && !draft && <p role="status" className="tk-success"><CheckCheck size={15}/>{saved}</p>}
-    <button className="tk-save" type="submit" disabled={busy || conflict || !modified}>{busy ? "저장 중…" : "진행 상태 저장"}</button>
+    {saved && !draft && <p role="status" className="tk-success"><CheckCheck size={16}/>{saved}</p>}
   </form>;
+}
+
+function Person({ name, avatar }: { name?: string; avatar?: string }) {
+  return <span className="tk-person"><i data-color={avatar} aria-hidden="true">{name?.slice(0,1) ?? "·"}</i>{name ?? "직원"}</span>;
 }
 
 function Detail({workspace, task, back, onBack}: {workspace:WorkspaceSnapshot; task:VisibleTask; back:string; onBack:()=>void}) {
   const title = useRef<HTMLHeadingElement>(null);
+  const [live, setLive] = useState<ChecklistItem[] | null>(null);
   useEffect(() => {
     const frame = requestAnimationFrame(() => title.current?.focus({preventScroll:true}));
     return () => cancelAnimationFrame(frame);
@@ -147,29 +269,49 @@ function Detail({workspace, task, back, onBack}: {workspace:WorkspaceSnapshot; t
   const assignee = people.find(person=>person.id===task.assigneeId);
   const requester = people.find(person=>person.id===task.requesterId);
   const department = workspace.departments.find(item=>item.id===task.assignedDepartmentId);
+  const mine = workspace.current?.id === task.assigneeId;
+  // 저장 중인 체크도 진행률에 바로 반영해 막대와 문장이 체크리스트와 어긋나지 않게 한다.
+  const shown = live ? { checklist: live, progress: checklistProgress(live), legacyProgress: null } : task;
+  const legacy = shown.legacyProgress !== null;
+  const complete = !legacy && shown.checklist.length > 0 && shown.progress === 100;
   return <section className="tk-detail" aria-label="업무 상세">
     <div className="tk-detail-head">
-      <span><ClipboardList size={16} aria-hidden="true"/>업무 상세</span>
-      <a href={back} onClick={onBack} aria-label="업무 목록으로" title="업무 목록으로"><X className="tk-close-icon" size={18}/><ArrowLeft className="tk-mobile-back" size={18}/></a>
+      <a href={back} onClick={onBack} aria-label="업무 목록으로" title="업무 목록으로"><X className="tk-close-icon" size={20}/><ArrowLeft className="tk-mobile-back" size={22}/></a>
+      <p><strong>업무 상세</strong><span className="tk-detail-sub">{mine ? `${requester?.name ?? "요청자"} 요청` : `${assignee?.name ?? "담당자"} 담당`}</span></p>
     </div>
     <div className="tk-detail-body">
-      <div className="tk-detail-badges">{taskStatus(task.status)}{task.overdue && <span className="tk-overdue"><TriangleAlert size={12}/>지연</span>}</div>
+      <div className="tk-detail-badges"><TaskStatusLabel value={task.status}/>
+        {task.overdue && <span className="task-late"><TriangleAlert size={14} aria-hidden="true"/>지연</span>}
+        <TaskPriorityLabel value={task.priority}/></div>
       <h1 ref={title} tabIndex={-1}>{task.title}</h1>
-      <dl className="tk-facts">
-        <div><dt>담당자</dt><dd>{assignee?.name ?? "직원"}</dd></div>
-        <div><dt>담당 부서</dt><dd>{department?.name ?? "미지정"}</dd></div>
-        <div><dt>요청자</dt><dd>{requester?.name ?? "직원"}</dd></div>
-        <div><dt>마감일</dt><dd><time dateTime={task.dueDate}>{task.dueDate}</time></dd></div>
-        <div><dt>우선순위</dt><dd>{taskPriority(task.priority)}</dd></div>
-        <div><dt>진행률</dt><dd><ProgressBar value={task.progress}/></dd></div>
-        <div><dt>생성일</dt><dd><time dateTime={task.createdAt}>{fullDay.format(new Date(task.createdAt))}</time></dd></div>
-        <div><dt>업무 ID</dt><dd className="tk-task-id">{task.id}</dd></div>
-      </dl>
-      <h3>업무 내용</h3><p className="tk-task-body">{task.body || "등록된 상세 내용이 없습니다."}</p>
+      <p className="tk-task-body">{task.body || "등록된 상세 내용이 없습니다."}</p>
       {task.source && <a className="tk-source" href={"#messenger/"+encodeURIComponent(task.source.conversationId)+"?message="+encodeURIComponent(task.source.messageId)}>
-        <MessageSquare size={16} aria-hidden="true"/>원본 메시지 열기<ArrowUpRight size={15} aria-hidden="true"/>
+        <MessageSquare size={18} aria-hidden="true"/>원본 메시지 열기<ArrowUpRight size={16} aria-hidden="true"/>
       </a>}
-      {workspace.current?.id === task.assigneeId && <ProgressEditor key={task.id} task={task} actorId={workspace.current.id}/>}
+      <dl className="tk-facts">
+        <div><dt>담당자</dt><dd><Person name={assignee?.name} avatar={assignee?.avatar}/></dd></div>
+        <div><dt>요청자</dt><dd><Person name={requester?.name} avatar={requester?.avatar}/></dd></div>
+        <div><dt>담당 부서</dt><dd>{department?.name ?? "미지정"}</dd></div>
+        <div><dt>마감일</dt><dd><time dateTime={task.dueDate} title={task.dueDate}>{longDay(task.dueDate)}</time></dd></div>
+        <div><dt>우선순위</dt><dd>{task.priority}</dd></div>
+        <div><dt>생성일</dt><dd><time dateTime={task.createdAt}>{longDay(seoulDate(new Date(task.createdAt)))}</time></dd></div>
+        <div className="tk-fact-wide"><dt>업무 ID</dt><dd className="tk-task-id">{task.id}</dd></div>
+      </dl>
+      <section className="tk-progress" aria-label="진행률">
+        <h3>진행률</h3>
+        <p className="tk-progress-summary">{progressSummary(shown)}</p>
+        <TaskProgress value={shown.progress} legacy={legacy} wide />
+        {legacy && <p className="tk-note">{mine
+          ? "체크리스트를 쓰기 전에 직접 입력한 값입니다. 체크 항목을 추가하면 그때부터 체크리스트 기준으로 계산합니다."
+          : "체크리스트를 쓰기 전에 담당자가 직접 입력한 값입니다."}</p>}
+        {complete && mine && task.status !== "완료" && <p className="tk-note">모든 항목을 완료했습니다. 업무 상태는 아래에서 직접 바꿉니다.</p>}
+      </section>
+      <section className="tk-checklist-section" aria-label="체크리스트">
+        <h3>체크리스트</h3>
+        {mine ? <ChecklistEditor key={task.id} task={task} actorId={task.assigneeId} onChange={setLive} />
+          : <ReadOnlyChecklist items={task.checklist} />}
+      </section>
+      {mine && <StatusEditor key={task.id} task={task} actorId={task.assigneeId}/>}
     </div>
   </section>;
 }
@@ -190,7 +332,8 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
       if (point.top !== null) window.scrollTo(0, point.top);
       if (row) {
         const bounds = row.getBoundingClientRect();
-        const viewportBottom = window.innerHeight - (document.querySelector(".ws-mobile-nav")?.getBoundingClientRect().height ?? 0);
+        const nav = document.querySelector(".ws-mobile-nav")?.getBoundingClientRect();
+        const viewportBottom = window.innerHeight - (nav?.height ?? 0);
         if (bounds.top < 0 || bounds.bottom > viewportBottom) row.scrollIntoView({block:"center"});
       }
     });
@@ -216,8 +359,10 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
   };
   const today = seoulDate(new Date());
   const lastDay = new Date(Date.parse(today+"T00:00:00Z")+6*86_400_000).toISOString().slice(0,10);
-  const rows = inScope[scope].filter(task=>{
-    if ((filters.status && filters.status!==task.status) || (filters.priority && filters.priority!==task.priority)) return false;
+  // 기본 순서: 기한 지남 → 오늘 마감 → 이후 마감 → 완료 (서울 날짜 기준)
+  const rows = sortTasksByDue(inScope[scope].filter(task=>{
+    if (filters.status === "open" ? task.status === "완료" : filters.status && filters.status!==task.status) return false;
+    if (filters.priority && filters.priority!==task.priority) return false;
     switch (filters.due) {
       case "today":return task.dueDate===today;
       case "week":return task.dueDate>=today && task.dueDate<=lastDay;
@@ -225,7 +370,7 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
       case "on":return task.dueDate===filters.date;
       default:return true;
     }
-  });
+  }), today);
   const back = listHref(filters);
   function setFilter(patch:Partial<Filters>) {
     // 탭을 바꾼 직후에도 다음 입력이 최신 주소의 필터를 이어받는다.
@@ -234,28 +379,31 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
     window.location.hash = listHref({...latest,...patch});
   }
   const Heading = selected ? "h2" : "h1";
+  // '내게 배정된 업무'에서는 요청자를, 그 밖의 목록에서는 담당자를 보여 준다.
+  const showRequester = scope === "assigned";
 
   return <div className="tk-workspace" data-open={Boolean(selected)}>
-    <header className="tk-page-header">
-      <Heading className="tk-title">업무</Heading>
-      <div className="tk-page-actions">
-        <a className="tk-journal" href="#tasks/journal"><BookOpenText size={16} aria-hidden="true"/>업무일지</a>
-        <a className="tk-new" href={"#tasks/new?"+new URLSearchParams({back})}><Plus size={17} aria-hidden="true"/>업무 요청</a>
-      </div>
-    </header>
+    <Heading className="sr-only">업무</Heading>
     <div className="tk-columns">
       <section className="tk-list-side" ref={list} tabIndex={-1} aria-label="업무 목록">
-        <nav className="tk-scopes" aria-label="업무 목록 선택">
-          {(Object.keys(scopes) as Scope[]).map(value=><a key={value} href={listHref({...filters,scope:value})}
-            aria-current={scope===value?"page":undefined}>
-            {scopes[value]}{" "}<span>{inScope[value].length}건</span>
-          </a>)}
-        </nav>
+        <div className="tk-list-top">
+          <nav className="tk-scopes" aria-label="업무 목록 선택">
+            {(Object.keys(scopes) as Scope[]).map(value=><a key={value} href={listHref({...filters,scope:value})}
+              aria-current={scope===value?"page":undefined} aria-label={`${scopes[value]} ${inScope[value].length}건`}>
+              <span className="tk-scope-long">{scopes[value]}</span><span className="tk-scope-short">{shortScopes[value]}</span>{" "}
+              <span className="tk-scope-count" data-count={inScope[value].length} aria-hidden="true" />
+            </a>)}
+          </nav>
+          <div className="tk-page-actions">
+            <a className="tk-journal" href="#tasks/journal"><BookOpenText size={18} aria-hidden="true"/>업무일지</a>
+            <a className="tk-new" href={"#tasks/new?"+new URLSearchParams({back})}><Plus size={18} aria-hidden="true"/>업무 요청</a>
+          </div>
+        </div>
         {employee && <div className="tk-person-filter"><span>{employee.name} 관련 업무</span>
-          <a href={listHref({...filters,employee:""})} aria-label="직원 필터 해제"><X size={14}/></a></div>}
+          <a href={listHref({...filters,employee:""})} aria-label="직원 필터 해제"><X size={16}/></a></div>}
         <div className="tk-filters">
           <select aria-label="상태 필터" value={filters.status} onChange={event=>setFilter({status:event.target.value})}>
-            <option value="">전체 상태</option>{statuses.map(status=><option key={status}>{status}</option>)}
+            <option value="">전체 상태</option><option value="open">미완료</option>{statuses.map(status=><option key={status}>{status}</option>)}
           </select>
           <select aria-label="우선순위 필터" value={filters.priority} onChange={event=>setFilter({priority:event.target.value})}>
             <option value="">전체 우선순위</option>{priorities.map(priority=><option key={priority}>{priority}</option>)}
@@ -265,30 +413,35 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
             <option value="late">지연</option><option value="on">날짜 지정</option>
           </select>
           {filters.due==="on" && <input aria-label="마감 날짜" type="date" value={filters.date} onChange={event=>setFilter({date:event.target.value})}/>}
-          {filtered && <a className="tk-clear" href={listHref(clearFilters)} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={14}/>초기화</a>}
+          {filtered && <a className="tk-clear" href={listHref(clearFilters)} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={16}/>초기화</a>}
+          <p className="tk-result-count" role="status">업무 {rows.length}건</p>
         </div>
-        <p className="tk-result-count" role="status">업무 {rows.length}건</p>
         {rows.length ? <div className="tk-table">
-          <div className="tk-table-head" aria-hidden="true"><span>업무명</span><span>담당자</span><span>상태</span><span>우선순위</span><span>마감일</span><span>진행률</span></div>
+          <div className="tk-table-head" aria-hidden="true"><span>상태</span><span>업무</span><span>중요도</span>
+            <span>{showRequester ? "요청자" : "담당자"}</span><span>진행률</span><span>마감</span><span/></div>
           {rows.map(task=>{
-            const owner=workspace.employees.find(person=>person.id===task.assigneeId);
-            const department=workspace.departments.find(item=>item.id===task.assignedDepartmentId);
+            const other=workspace.employees.find(person=>person.id===(showRequester ? task.requesterId : task.assigneeId));
+            const late = overdueDays(task, today);
             return <a className="tk-row" href={listHref(filters,task.id)} key={task.id} data-task-id={task.id}
               aria-current={task.id===selected?.id?"page":undefined} onClick={event=>{
                 if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
                   returnPoint.current = {actorId:actor.id,href:back,origin:window.location.hash,taskId:task.id,top:window.scrollY};
                 }
               }}>
-              <span className="tk-row-title"><strong>{task.title}</strong><small>{department?.name ?? "소속 미지정"}</small></span>
-              <span className="tk-owner"><i data-color={owner?.avatar} aria-hidden="true">{owner?.name.slice(0,1) ?? "·"}</i>{owner?.name ?? "직원"}</span>
-              <span className="tk-row-status">{taskStatus(task.status)}</span>
-              <span className="tk-row-priority">{taskPriority(task.priority)}</span>
-              <span className="tk-row-due">{task.overdue && <span className="tk-overdue">지연</span>}
-                <time dateTime={task.dueDate} title={task.dueDate}>{shortDay.format(new Date(task.dueDate+"T00:00:00+09:00"))}</time></span>
-              <span className="tk-row-progress"><ProgressBar value={task.progress}/></span>
+              <span className="tk-row-status"><TaskStatusLabel value={task.status} plain/></span>
+              <span className="tk-row-title"><strong>{task.title}</strong>
+                {late > 0 && <span className="task-late"><TriangleAlert size={14} aria-hidden="true"/>지연</span>}</span>
+              <span className="tk-row-priority"><TaskPriorityLabel value={task.priority}/></span>
+              <span className="tk-owner"><i data-color={other?.avatar} aria-hidden="true">{other?.name.slice(0,1) ?? "·"}</i>
+                <span>{other?.name ?? "직원"} <span className="tk-role">{showRequester ? "요청" : "담당"}</span></span></span>
+              <span className="tk-row-progress" title={progressSummary(task)}>
+                <TaskProgress value={task.progress} legacy={task.legacyProgress !== null}/></span>
+              <span className={late > 0 ? "tk-row-due tk-late" : "tk-row-due"}>
+                <time dateTime={task.dueDate} title={task.dueDate}>{dueLabel(task.dueDate, today)}</time></span>
+              <ChevronRight className="tk-row-arrow" size={18} aria-hidden="true"/>
             </a>;
           })}
-        </div> : <div className="tk-empty"><FilterX size={25} aria-hidden="true"/>
+        </div> : <div className="tk-empty"><FilterX size={28} aria-hidden="true"/>
           <p>{filtered ? "조건에 맞는 업무가 없습니다." : "표시할 업무가 없습니다."}</p>
           {filtered && <a href={listHref(clearFilters)}>필터 해제</a>}
         </div>}

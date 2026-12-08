@@ -152,8 +152,10 @@ async function accessibility(page) {
     await main(page).locator(selector).first().waitFor({state:'visible'});
     await check(hash);
   }
-  await banner(page).getByRole('button', {name:'한서윤 계정 메뉴'}).click();
-  await banner(page).getByRole('button', {name:'계정 전환'}).click();
+  // PC의 계정 메뉴는 사이드바 아래에 있다.
+  const side = page.getByRole('complementary');
+  await side.getByRole('button', {name:'한서윤 계정 메뉴'}).click();
+  await side.getByRole('button', {name:'계정 전환'}).click();
   await page.getByRole('dialog', {name:'계정 전환'}).waitFor();
   await check('계정 전환');
   await selectAccount(page, '이정민', true);
@@ -161,8 +163,8 @@ async function accessibility(page) {
   await main(page).getByRole('heading', {name:'관리자', level:1}).waitFor();
   await check('관리자');
   await page.setViewportSize({width:390, height:844});
-  await banner(page).getByRole('button', {name:'이정민 계정 메뉴'}).click();
-  await banner(page).getByRole('button', {name:'내 프로필'}).click();
+  await page.getByRole('button', {name:'이정민 계정 메뉴'}).click();
+  await page.getByRole('button', {name:'내 프로필'}).click();
   const profile = page.getByRole('dialog', {name:'내 프로필'});
   await profile.waitFor();
   await check('390px 프로필 편집');

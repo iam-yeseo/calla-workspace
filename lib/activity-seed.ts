@@ -1,6 +1,6 @@
 import type { ActivityData, TaskPriority, TaskStatus } from "./activity";
 import type { AttachmentMeta } from "./messenger-types";
-import type { WorkLog } from "./task-types";
+import { checklistProgress, type WorkLog } from "./task-types";
 import { canReadConversation, type PolicyActor } from "./permissions";
 
 // 이전 단계에 이미 있던 데모 항목만 대상으로 삼는다. 사용자가 만든 대화에 과거 알림을 생성하지 않는다.
@@ -117,7 +117,10 @@ type TaskSeed = {
   updatedMinutesAgo: number;
   status: TaskStatus;
   priority: TaskPriority;
-  progress: number;
+  /** 체크리스트 도입 전에 진행률만 저장한 업무에만 둔다. */
+  progress?: number;
+  /** [항목, 완료 여부]. 진행률은 여기서 계산한다. */
+  checklist?: [string, boolean][];
   sourceMessageId?: string;
 };
 
@@ -140,86 +143,102 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
       id: "task-sales-delivery", title: "무선 마이크 납품 조건 확인",
       body: "수신기 여섯 대와 예비 송신기 두 대의 희망 납품일을 정리하고, 나누어 납품할 수 있는지 확인해 주세요.",
       requesterId: "emp-management-lead", assigneeId: "emp-sales", assignedDepartmentId: "sales",
-      dueInDays: 2, updatedMinutesAgo: 70, status: "진행 중", priority: "보통", progress: 35,
+      dueInDays: 2, updatedMinutesAgo: 70, status: "진행 중", priority: "보통",
+      checklist: [["희망 납품일 정리", true], ["분할 납품 가능 여부 확인", false], ["고객 회신 전달", false]],
     },
     {
       id: "task-sales-speakers", title: "공연장 메인 스피커 비교표 검토",
       body: "두 모델의 방사각·설치 무게·앰프 채널 수를 비교한 표에서 고객 안내용 단위와 표현을 확인해 주세요.",
       requesterId: "emp-tech-lead", assigneeId: "emp-sales", assignedDepartmentId: "sales",
-      dueInDays: -1, updatedMinutesAgo: 140, status: "검토", priority: "높음", progress: 90,
+      dueInDays: -1, updatedMinutesAgo: 140, status: "검토", priority: "높음",
+      checklist: [["방사각 단위 확인", true], ["설치 무게 표기 확인", true], ["앰프 채널 수 표현 확인", true]],
     },
     {
       id: "task-sales-sample", title: "영상 스위처 시연 장비 반입 협의",
       body: "시연 장비 반입 가능 시간과 담당자 도착 시간을 확인해서 기술영업팀에 전달해 주세요.",
       requesterId: "emp-rental-lead", assigneeId: "emp-sales", assignedDepartmentId: "sales",
-      dueInDays: 4, updatedMinutesAgo: 230, status: "대기", priority: "보통", progress: 0,
+      dueInDays: 4, updatedMinutesAgo: 230, status: "대기", priority: "보통", checklist: [],
     },
     {
       id: "task-sales-close", title: "이동형 녹음 세트 납품 확인",
       body: "휴대용 레코더·마이크·충전 케이블이 약속한 구성으로 전달되었는지 확인했습니다.",
       requesterId: "emp-director", assigneeId: "emp-sales", assignedDepartmentId: "sales",
-      dueInDays: -1, updatedMinutesAgo: 1440, status: "완료", priority: "낮음", progress: 100,
+      dueInDays: -1, updatedMinutesAgo: 1440, status: "완료", priority: "낮음",
+      checklist: [["구성품 대조", true], ["고객 인수 확인", true]],
     },
     {
       id: "task-tech-check", title: "스튜디오 B 신호 분배 구성 확인",
       body: "콘솔 출력에서 녹음실과 조정실로 보내는 신호 경로, 사용할 단자, 필요한 케이블 수량을 확인해 주세요.",
       requesterId: "emp-sales", assigneeId: "emp-tech", assignedDepartmentId: "tech",
-      dueInDays: 1, updatedMinutesAgo: 110, status: "진행 중", priority: "높음", progress: 50,
+      dueInDays: 1, updatedMinutesAgo: 110, status: "진행 중", priority: "높음",
+      checklist: [["신호 경로 확인", true], ["사용 단자 정리", true], ["케이블 수량 산출", false], ["구성도 공유", false]],
       sourceMessageId: "msg-dm-spec",
     },
     {
       id: "task-rental-kit", title: "현장 녹음용 렌탈 세트 출고 점검",
       body: "무선 세트 네 채널의 동작을 확인한 뒤 케이스별 케이블과 충전기를 출고 목록과 대조해 주세요.",
       requesterId: "emp-sales", assigneeId: "emp-rental-member", assignedDepartmentId: "rental",
-      dueInDays: 0, updatedMinutesAgo: 169, status: "검토", priority: "긴급", progress: 95,
+      dueInDays: 0, updatedMinutesAgo: 169, status: "검토", priority: "긴급",
+      checklist: [["무선 네 채널 동작 확인", true], ["케이블·충전기 대조", true], ["출고 목록 확인 서명", false]],
     },
     {
       id: "task-install-route", title: "송출실 광케이블 포설 경로 실측",
       body: "기계실에서 송출 랙까지 배관 경로를 확인하고 여유 길이를 포함한 구간별 실측값을 정리해 주세요.",
       requesterId: "emp-install-lead", assigneeId: "emp-install-member", assignedDepartmentId: "installation",
-      dueInDays: 3, updatedMinutesAgo: 310, status: "진행 중", priority: "높음", progress: 40,
+      dueInDays: 3, updatedMinutesAgo: 310, status: "진행 중", priority: "높음",
+      checklist: [["배관 경로 확인", true], ["구간별 실측", true], ["여유 길이 반영", false], ["실측표 정리", false], ["실측값 공유", false]],
     },
     {
       id: "task-management-docs", title: "수입 앰프 통관 서류 대조",
       body: "거래 명세서의 모델명과 입항 예정 수량을 대조하고 수정 요청할 항목을 표시해 주세요.",
       requesterId: "emp-management-lead", assigneeId: "emp-admin", assignedDepartmentId: "management",
-      dueInDays: 1, updatedMinutesAgo: 52, status: "진행 중", priority: "보통", progress: 45,
+      dueInDays: 1, updatedMinutesAgo: 52, status: "진행 중", priority: "보통",
+      checklist: [["모델명 대조", true], ["입항 예정 수량 대조", false]],
     },
     {
       id: "task-management-slip", title: "데모 장비 운송비 전표 정리",
       body: "왕복 운송비를 구분해 기록하고 장비별 운송 항목과 전표를 맞춰 주세요.",
       requesterId: "emp-admin", assigneeId: "emp-management-member", assignedDepartmentId: "management",
-      dueInDays: 2, updatedMinutesAgo: 420, status: "대기", priority: "낮음", progress: 0,
+      dueInDays: 2, updatedMinutesAgo: 420, status: "대기", priority: "낮음", checklist: [],
     },
     {
       id: "task-rental-reserve", title: "예비 카메라 체인 구성 확인",
       body: "카메라 두 대의 예비 전원과 뷰파인더를 확인하고 출고 대기 랙에 모아 주세요.",
       requesterId: "emp-tech", assigneeId: "emp-rental-lead", assignedDepartmentId: "rental",
-      dueInDays: 1, updatedMinutesAgo: 84, status: "진행 중", priority: "보통", progress: 30,
+      dueInDays: 1, updatedMinutesAgo: 84, status: "진행 중", priority: "보통",
+      checklist: [["예비 전원 확인", true], ["뷰파인더 확인", false], ["출고 대기 랙 정리", false]],
     },
     {
       id: "task-tech-loop", title: "인터컴 루프백 시연 준비",
       body: "벨트팩 네 대의 송수신 경로를 구분해 붙이고 헤드셋 조합별 음성 레벨을 확인해 주세요.",
       requesterId: "emp-tech-lead", assigneeId: "emp-tech-member", assignedDepartmentId: "tech",
-      dueInDays: 3, updatedMinutesAgo: 390, status: "대기", priority: "보통", progress: 0,
+      dueInDays: 3, updatedMinutesAgo: 390, status: "대기", priority: "보통",
+      checklist: [["송수신 경로 라벨 부착", false], ["헤드셋 조합별 음성 레벨 확인", false]],
     },
     {
       id: "task-install-drawing", title: "강연장 스피커 설치도 검토",
       body: "브래킷 매립 위치와 전원 인입점을 도면에 표시해 시공 일정 전에 공유해 주세요.",
       requesterId: "emp-tech-member", assigneeId: "emp-install-lead", assignedDepartmentId: "installation",
-      dueInDays: 2, updatedMinutesAgo: 92, status: "검토", priority: "높음", progress: 85,
+      dueInDays: 2, updatedMinutesAgo: 92, status: "검토", priority: "높음",
+      checklist: [["브래킷 매립 위치 표시", true], ["전원 인입점 표시", true], ["도면 치수 확인", true], ["시공 일정 전 공유", false]],
     },
     {
       id: "task-sales-stand", title: "이동형 스탠드 옵션표 정리",
       body: "스탠드별 설치 가능 높이와 허용 하중을 표로 정리해 주세요.",
       requesterId: "emp-sales-member-2", assigneeId: "emp-sales-member-1", assignedDepartmentId: "sales",
-      dueInDays: 4, updatedMinutesAgo: 780, status: "대기", priority: "낮음", progress: 0,
+      dueInDays: 4, updatedMinutesAgo: 780, status: "대기", priority: "낮음", checklist: [],
     },
   ];
-  const tasks = taskSeeds.map(({ dueInDays, updatedMinutesAgo, ...details }) => ({
-    ...details, dueDate: day(dueInDays), createdAt: minutesAgo(updatedMinutesAgo + 2880),
-    updatedAt: minutesAgo(updatedMinutesAgo),
-  }));
+  const tasks = taskSeeds.map(({ dueInDays, updatedMinutesAgo, checklist, progress, ...details }) => {
+    const items = checklist?.map(([text, done], index) => ({ id: `${details.id}-check-${index + 1}`, text, done }));
+    return {
+      ...details, dueDate: day(dueInDays), createdAt: minutesAgo(updatedMinutesAgo + 2880),
+      updatedAt: minutesAgo(updatedMinutesAgo),
+      // 견적 정리 업무 한 건은 체크리스트 도입 전 방식(직접 입력한 65%)으로 남겨 둔다.
+      progress: items ? checklistProgress(items) : progress ?? 0,
+      ...(items && { checklist: items }),
+    };
+  });
 
   const conversations: ActivityData["conversations"] = [
     { id: "channel-management", kind: "department", departmentId: "management", title: "경영지원팀" },

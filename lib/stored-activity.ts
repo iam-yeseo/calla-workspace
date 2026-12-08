@@ -1,6 +1,6 @@
 import type { ActivityData } from "./activity";
 import { isCalendarDate } from "./calendar";
-import { TASK_PRIORITIES, TASK_STATUSES } from "./task-types";
+import { TASK_PRIORITIES, TASK_STATUSES, checklistProgress } from "./task-types";
 
 type Row = Record<string, unknown>;
 
@@ -50,7 +50,8 @@ function task(row: Row) {
     && id(row.assignedDepartmentId) && instant(row.createdAt) && instant(row.updatedAt) && date(row.dueDate)
     && TASK_STATUSES.some(status => status === row.status) && TASK_PRIORITIES.some(priority => priority === row.priority)
     && typeof row.progress === "number" && Number.isInteger(row.progress) && row.progress >= 0 && row.progress <= 100
-    && (row.status !== "대기" || row.progress === 0) && (row.status !== "완료" || row.progress === 100)
+    && optional(row.checklist, items => records(items, item => string(item.text) && typeof item.done === "boolean")
+      && row.progress === checklistProgress(items as { done: boolean }[]))
     && optional(row.sourceMessageId, id);
 }
 

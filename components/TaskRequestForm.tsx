@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowUpRight, MessageSquareText, Send } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, MessageSquareText, Plus, Send, X } from "lucide-react";
 import { createTask, type Employee, type WorkspaceSnapshot } from "../lib/workspace";
 import { newRecordId } from "../lib/admin-policy";
-import { TASK_PRIORITIES, type TaskPriority } from "../lib/task-types";
+import { CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX, TASK_PRIORITIES, type TaskPriority } from "../lib/task-types";
 import { Unavailable } from "./ActivityWorkspace";
 import "./task-request.css";
 
@@ -26,7 +26,7 @@ export function TaskRequestForm({ workspace, params }: { workspace: WorkspaceSna
     return <Unavailable back="#directory" label="직원 목록으로" />;
   }
   const back = params.get("back");
-  let returnUrl = back?.startsWith("#tasks?") ? back : "#tasks";
+  let returnUrl = back === "#home" || back?.startsWith("#tasks?") ? back : "#tasks";
   if (initialEmployee) returnUrl = "#directory/" + encodeURIComponent(initialEmployee.id);
   if (source) returnUrl = "#messenger/" + encodeURIComponent(source.conversationId) + "?message=" + encodeURIComponent(source.messageId);
   return <RequestEditor workspace={workspace} initialEmployee={initialEmployee} source={source} returnUrl={returnUrl} />;
@@ -45,6 +45,10 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
   const [body, setBody] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("보통");
+  const [checklist, setChecklist] = useState<{ id: string; text: string }[]>([]);
+  const [checkDraft, setCheckDraft] = useState("");
+  const [checkHint, setCheckHint] = useState("");
+  const checkInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdId, setCreatedId] = useState("");
@@ -64,6 +68,15 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
     }
   }, [saved, createdId]);
 
+  function addCheckItem() {
+    const text = checkDraft.trim();
+    if (!text) { checkInput.current?.focus(); return; }
+    if (checklist.length >= CHECKLIST_MAX_ITEMS) { setCheckHint(`체크 항목은 ${CHECKLIST_MAX_ITEMS}개까지 등록할 수 있습니다.`); return; }
+    setChecklist([...checklist, { id: newRecordId("draft"), text }]);
+    setCheckDraft(""); setCheckHint(`‘${text}’ 항목을 추가했습니다.`);
+    checkInput.current?.focus();
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked.current) return;
@@ -80,6 +93,8 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
       const id = await createTask(actor.id, {
         requestId: requestId.current, title: title.trim(), body: body.trim(), assignedDepartmentId: departmentId,
         assigneeId: selected.id, dueDate, priority, source,
+        // 입력란에 적고 추가하지 않은 글도 항목으로 함께 보낸다.
+        checklist: [...checklist.map(item => item.text), checkDraft].filter(text => text.trim()),
       });
       setCreatedId(id);
     } catch (cause) {
@@ -89,11 +104,12 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
     }
   }
 
-  const originLabel = source ? "대화로 돌아가기" : initialEmployee ? "직원 프로필로" : "업무 목록으로";
+  const originLabel = source ? "대화로 돌아가기" : initialEmployee ? "직원 프로필로" : returnUrl === "#home" ? "홈으로" : "업무 목록으로";
   return <section className="request-page">
     <a className="request-back" href={returnUrl}><ArrowLeft size={15} />{originLabel}</a>
+    <div className="request-card">
     <header className="request-heading"><h1 ref={heading} tabIndex={-1}>업무 요청 작성</h1>
-      <span>요청자 <strong>{actor.name}</strong></span>
+      <span>요청자 <i className="request-avatar" data-color={actor.avatar} aria-hidden="true">{actor.name.slice(0, 1)}</i><strong>{actor.name}</strong></span>
     </header>
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
@@ -116,6 +132,27 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
           <label className="request-field">우선순위<select value={priority} onChange={e => setPriority(e.target.value as TaskPriority)}>
             {TASK_PRIORITIES.map(value => <option key={value}>{value}</option>)}</select></label>
         </div>
+        <div className="request-checklist" role="group" aria-labelledby="request-checklist-label">
+          <p className="request-label" id="request-checklist-label">체크리스트 (선택)</p>
+          <p className="request-help" id="request-checklist-help">담당자가 수행할 항목을 미리 적어 둘 수 있습니다. 비워 두어도 요청할 수 있고, 요청한 뒤에는 담당자가 항목을 관리합니다.</p>
+          {checklist.length > 0 && <ul>
+            {checklist.map(item => <li key={item.id}><span>{item.text}</span>
+              <button type="button" aria-label={`‘${item.text}’ 항목 빼기`} title="항목 빼기" onClick={() => {
+                setChecklist(checklist.filter(row => row.id !== item.id)); setCheckHint(`‘${item.text}’ 항목을 뺐습니다.`);
+                checkInput.current?.focus();
+              }}><X size={18} aria-hidden="true" /></button></li>)}
+          </ul>}
+          <div className="request-check-add">
+            <input ref={checkInput} aria-label="추가할 체크 항목" aria-describedby="request-checklist-help" placeholder="예: 수량 확인"
+              value={checkDraft} maxLength={CHECKLIST_TEXT_MAX} onChange={e => { setCheckDraft(e.target.value); setCheckHint(""); }}
+              onKeyDown={e => {
+                // 한글 조합 중 Enter는 글자 확정에 쓴다. 조합이 끝난 Enter는 요청을 보내지 않고 항목만 추가한다.
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); addCheckItem(); }
+              }} />
+            <button type="button" onClick={addCheckItem}><Plus size={18} aria-hidden="true" />항목 추가</button>
+          </div>
+          <p className="request-help" role="status">{checkHint}</p>
+        </div>
       </fieldset>
       {error && <p role="alert" className="request-error">{error}</p>}
       <div className="request-actions">
@@ -125,5 +162,6 @@ function RequestEditor({ workspace, initialEmployee, source, returnUrl }: {
         <button type="submit" disabled={busy}><Send size={16} />{busy ? "저장 중…" : "업무 요청 보내기"}</button>
       </div>
     </form>
+    </div>
   </section>;
 }

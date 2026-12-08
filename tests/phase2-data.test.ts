@@ -60,7 +60,7 @@ test('부서 이동 후 집계·이력·원본을 다시 판정하고 배정 업
   const before = await signIn(sales);
   const visibleMessages = (view: WorkspaceSnapshot) => view.activity.messages.map(row => row.id);
   const previous = visibleMessages(before);
-  assert.deepEqual(before.activity.counts, { assigned: 5, inProgress: 2, unread: 4 });
+  assert.deepEqual(before.activity.counts, { assigned: 5, open: 4, dueToday: 1, overdue: 1, inProgress: 2, unread: 4 });
   assert.ok(previous.includes('msg-sales-history'));
   assert.ok(!previous.includes('msg-rental-history'));
   assert.ok(!previous.includes('msg-private-origin'));
@@ -80,7 +80,7 @@ test('부서 이동 후 집계·이력·원본을 다시 판정하고 배정 업
   assert.equal(assigned.assigneeId, sales);
   assert.equal(assigned.assignedDepartmentId, 'sales');
   assert.equal(assigned.source, null);
-  assert.deepEqual(after.activity.counts, { assigned: 5, inProgress: 2, unread: 5 });
+  assert.deepEqual(after.activity.counts, { assigned: 5, open: 4, dueToday: 1, overdue: 1, inProgress: 2, unread: 5 });
   assert.equal(after.activity.messages.filter(row => row.unread).length, after.activity.counts.unread);
   for (const snapshot of [before, after]) {
     assert.deepEqual(new Set(snapshot.activity.todayEvents.map(event => event.scope)), new Set(['personal', 'department', 'company']));

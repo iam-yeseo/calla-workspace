@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ArrowLeftRight, Bell, CalendarDays, ChevronDown,
-  ChevronRight, ChevronsUpDown, CircleEllipsis, ClipboardList, ContactRound,
-  House, ListTree, LogOut, Megaphone, MessagesSquare,
-  ShieldCheck, UserRound,
+  ArrowLeftRight, Bell, Building2, CalendarDays, ChevronRight, ClipboardList, Ellipsis, EllipsisVertical,
+  House, LogOut, Megaphone, MessagesSquare, PanelLeftClose, PanelLeftOpen, Plus,
+  ShieldCheck, UserRound, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import { hasAdminAccess, type WorkspaceSnapshot } from "../lib/workspace";
@@ -36,15 +35,24 @@ const pages: Record<PageId, Module> = {
   messenger: { title: "메신저", icon: MessagesSquare },
   tasks: { title: "업무", icon: ClipboardList },
   calendar: { title: "캘린더", icon: CalendarDays },
-  organization: { title: "조직", icon: ListTree },
-  directory: { title: "직원 목록", icon: ContactRound },
+  organization: { title: "조직", icon: Building2 },
+  directory: { title: "직원 목록", icon: UsersRound },
   notices: { title: "전사 공지사항", icon: Megaphone },
   admin: { title: "관리자", icon: ShieldCheck },
   notifications: { title: "알림 센터", icon: Bell },
-  more: { title: "더보기", icon: CircleEllipsis },
+  more: { title: "더보기", icon: Ellipsis },
 };
-const navPages: PageId[] = ["home", "messenger", "tasks", "calendar", "organization"];
+const menuPages: PageId[] = ["home", "messenger", "tasks", "calendar"];
+const companyPages: PageId[] = ["organization", "directory", "notices"];
 const mobilePages: PageId[] = ["home", "messenger", "tasks", "calendar", "more"];
+const SIDEBAR_CHOICE = "work-os.sidebar";
+
+function readSidebarChoice(): boolean | null {
+  try {
+    const stored = window.localStorage.getItem(SIDEBAR_CHOICE);
+    return stored === "collapsed" ? true : stored === "expanded" ? false : null;
+  } catch { return null; }
+}
 function subscribeHash(notify: () => void) {
   window.addEventListener("hashchange", notify);
   return () => window.removeEventListener("hashchange", notify);
@@ -68,9 +76,7 @@ type Person = NonNullable<WorkspaceSnapshot["current"]>;
 
 function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
   return (
-    <span className={large ? "ws-avatar ws-avatar-large" : "ws-avatar"} data-color={person.avatar} aria-hidden="true">
-      {person.name.slice(0, 1)}
-    </span>
+    <span className={large ? "ws-avatar ws-avatar-large" : "ws-avatar"} data-color={person.avatar} data-initial={person.name.slice(0, 1)} aria-hidden="true" />
   );
 }
 
@@ -113,11 +119,14 @@ function AccountMenu({ person, department, side = false, onProfile, onSwitch, on
   return (
     <div className={side ? "ws-account ws-account-side" : "ws-account ws-account-top"} ref={container}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <button type="button" ref={toggle} className="ws-account-toggle" aria-expanded={open} aria-label={side ? undefined : person.name + " 계정 메뉴"} onClick={() => setOpen(!open)}>
+      <button type="button" ref={toggle} className="ws-account-toggle" aria-expanded={open}
+        aria-label={person.name + " 계정 메뉴"} title={side ? person.name + " 계정 메뉴" : undefined} onClick={() => setOpen(!open)}>
         <Avatar person={person} />
-        {side && <span className="ws-account-name"><strong>{person.name}</strong><small>{department}</small><span className="sr-only">계정 메뉴</span></span>}
-        {side ? <ChevronsUpDown size={15} /> : <ChevronDown className="ws-account-caret" size={14} />}
+        {side && <span className="ws-account-name"><strong>{person.name}</strong></span>}
+        {side && <EllipsisVertical className="ws-account-more" size={18} aria-hidden="true" />}
       </button>
+      {/* 부서·직급은 버튼 이름에 섞이지 않게 버튼 밖에 두고 같은 카드 안에 겹쳐 보인다. */}
+      {side && <small className="ws-account-sub">{[department, person.rank].filter(Boolean).join(" · ")}</small>}
       {open && <div className="ws-account-menu">
         <button type="button" onClick={() => invoke(onProfile)}><UserRound />내 프로필</button>
         <button type="button" onClick={() => invoke(onSwitch)}><ArrowLeftRight />계정 전환</button>
@@ -159,9 +168,19 @@ interface ShellProps extends AccountActions {
   onReset: () => void;
 }
 
+function Count({ value, id, label }: { value: number; id: string; label: string }) {
+  if (value <= 0) return null;
+  return <>
+    <span className="ws-count" aria-hidden="true">{value > 99 ? "99+" : value}</span>
+    {/* 링크 이름은 메뉴 이름만 남기고 건수는 설명으로 읽는다. */}
+    <span id={id} hidden>{label}</span>
+  </>;
+}
+
 export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onReset }: ShellProps) {
   const rawPage = useSyncExternalStore(subscribeHash, readHash, () => "home");
   const person = workspace.current;
+  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(readSidebarChoice);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [rawPage]);
@@ -171,8 +190,7 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   const itemId = readRouteSegment(segment);
   const params = new URLSearchParams(query);
   const page = isPage(moduleName) && itemId !== null && extra === undefined && (moduleName !== "admin" || admin) ? moduleName : null;
-  const section = page === "directory" || page === "notices" ? "organization" : page;
-  const tab = section === "organization" || section === "admin" ? "more" : section;
+  const tab = page === "organization" || page === "directory" || page === "notices" || page === "admin" ? "more" : page;
   const title = page ? pages[page].title : "접근 안내";
   const content = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -184,34 +202,67 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   const department = workspace.departments.find((item) => item.id === person.departmentId)?.name ?? "소속 미지정";
   const actions = { onProfile, onSwitch, onLogout };
   const unchecked = workspace.activity.uncheckedNotificationCount;
+  const unread = workspace.activity.counts.unread;
+  // 모바일에서 대화·스레드·상세·작성 화면은 하단 탭 대신 화면 안의 뒤로 가기를 쓴다.
+  const detail = Boolean(itemId) && (page === "messenger" || page === "tasks" || page === "calendar" || page === "notices" || page === "directory")
+    || (page === "notices" && params.has("compose"));
+  // 메신저·업무 상세·캘린더는 본문 폭이 필요해 기본으로 접는다. 직원이 직접 고른 상태가 있으면 그 선택을 따른다.
+  const collapsedByRoute = page === "messenger" || page === "calendar" || (page === "tasks" && Boolean(itemId) && itemId !== "new" && itemId !== "journal");
+  const collapsed = sidebarChoice ?? collapsedByRoute;
+  function toggleSidebar() {
+    const next = !collapsed;
+    setSidebarChoice(next);
+    try { window.localStorage.setItem(SIDEBAR_CHOICE, next ? "collapsed" : "expanded"); } catch { /* 저장하지 못해도 이번 화면에서는 적용한다. */ }
+  }
+  const requestHref = "#tasks/new?" + new URLSearchParams({ back: page === "home" ? "#home" : "#" + rawPage });
+  const showRequest = page === "home" || (page === "tasks" && itemId !== "new" && itemId !== "journal");
+  function navLink(id: PageId) {
+    const { icon: Icon, title: label } = pages[id];
+    const count = id === "messenger" ? unread : 0;
+    return <a key={id} href={"#" + id} aria-current={page === id ? "page" : undefined} title={collapsed ? label : undefined}
+      aria-describedby={count > 0 ? "ws-unread-side" : undefined}>
+      <Icon size={20} strokeWidth={1.8} aria-hidden="true" /><span className="ws-nav-label">{label}</span>
+      {id === "messenger" && <Count value={count} id="ws-unread-side" label={`읽지 않은 메시지 ${count}개`} />}
+    </a>;
+  }
   return (
-    <div className="ws-shell" key={person.id}>
+    <div className="ws-shell" key={person.id} data-sidebar={collapsed ? "collapsed" : "expanded"} data-depth={detail ? "detail" : "root"}>
       <a className="ws-skip" href="#ws-content" onClick={(event) => { event.preventDefault(); document.getElementById("ws-content")?.focus(); }}>본문으로 건너뛰기</a>
       <aside className="ws-sidebar">
-        <a className="ws-brand-link" href="#home" aria-label="Work OS 홈"><Brand /></a>
+        <div className="ws-side-top">
+          <a className="ws-brand-link" href="#home" aria-label="Work OS 홈"><Brand compact={collapsed} /></a>
+          <button type="button" className="ws-side-toggle" onClick={toggleSidebar} aria-expanded={!collapsed}
+            aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"} title={collapsed ? "사이드바 펼치기" : "사이드바 접기"}>
+            {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+          </button>
+        </div>
         <nav className="ws-side-nav" aria-label="메인 메뉴">
-          <p className="ws-side-label">워크스페이스</p>
-          {(admin ? [...navPages, "admin" as const] : navPages).map((id) => {
-            const { icon: Icon, title: label } = pages[id];
-            return <a key={id} href={"#" + id} aria-current={section === id ? "page" : undefined}><Icon size={18} />{label}</a>;
-          })}
+          <p className="ws-side-label">메뉴</p>
+          {menuPages.map(navLink)}
+          <p className="ws-side-label">회사</p>
+          {(admin ? [...companyPages, "admin" as const] : companyPages).map(navLink)}
         </nav>
-        <div className="ws-sidebar-foot"><Shortcuts shortcuts={workspace.shortcuts} /><AccountMenu person={person} department={department} side {...actions} /></div>
+        <Shortcuts shortcuts={workspace.shortcuts} compact={collapsed} />
+        <div className="ws-sidebar-foot"><AccountMenu person={person} department={department} side {...actions} /></div>
       </aside>
       <div className="ws-main">
         <header className="ws-header">
-          <div className="ws-breadcrumb"><span>워크스페이스</span><ChevronRight size={14} /><strong>{title}</strong></div>
+          <div className="ws-header-title">
+            <a className="ws-header-brand" href="#home" aria-label="Work OS 홈"><Brand compact /></a>
+            <strong>{title}</strong>
+          </div>
           <div className="ws-header-actions">
             <a className="ws-bell" href="#notifications" aria-current={page === "notifications" ? "page" : undefined}>
-              <Bell size={19} aria-hidden="true" /><span className="sr-only">{`알림 센터, 미확인 ${unchecked}개`}</span>
+              <Bell size={22} strokeWidth={1.8} aria-hidden="true" /><span className="sr-only">{`알림 센터, 미확인 ${unchecked}개`}</span>
               {unchecked > 0 && <span className="ws-bell-count" aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
             </a>
-            <span className="ws-header-divider" aria-hidden="true" />
+            {showRequest && <a className="ws-top-action" href={requestHref}><Plus size={18} aria-hidden="true" />업무 요청</a>}
             <AccountMenu person={person} department={department} {...actions} />
           </div>
         </header>
-        <main id="ws-content" ref={content} aria-label={title} className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
-          {page === "home" ? <Dashboard workspace={workspace} onProfile={onProfile} />
+        <main id="ws-content" ref={content} aria-label={title} data-page={page ?? "denied"}
+          className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
+          {page === "home" ? <Dashboard workspace={workspace} params={params} />
             : page === "more" ? <More admin={admin} shortcuts={workspace.shortcuts} {...actions} />
             : page === "admin" ? <AdminWorkspace workspace={workspace} onReset={onReset} />
             : page === "directory" || page === "organization"
@@ -231,7 +282,12 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
       <nav className="ws-mobile-nav" aria-label="모바일 하단 메뉴">
         {mobilePages.map((id) => {
           const { icon: Icon, title: label } = pages[id];
-          return <a href={"#" + id} key={id} aria-current={tab === id ? "page" : undefined}><Icon size={21} />{label}</a>;
+          const count = id === "messenger" ? unread : 0;
+          return <a href={"#" + id} key={id} aria-current={tab === id ? "page" : undefined}
+            aria-describedby={count > 0 ? "ws-unread-tab" : undefined}>
+            <span className="ws-tab-icon"><Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+              {id === "messenger" && <Count value={count} id="ws-unread-tab" label={`읽지 않은 메시지 ${count}개`} />}</span>
+            <span className="ws-tab-label">{label}</span></a>;
         })}
       </nav>
     </div>

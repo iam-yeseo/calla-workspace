@@ -2,7 +2,7 @@ import { canOpenTaskSource, canReadConversation, canReadTask, canReadWorkLog } f
 import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissions";
 import { buildActivitySeed } from "./activity-seed";
 import type { AttachmentMeta } from "./messenger-types";
-import type { TaskPriority, TaskStatus, WorkLog } from "./task-types";
+import { checklistProgress, type ChecklistItem, type TaskPriority, type TaskStatus, type WorkLog } from "./task-types";
 import { notificationList, type VisibleNotification } from "./communications";
 export type { TaskPriority, TaskStatus } from "./task-types";
 
@@ -18,7 +18,10 @@ interface TaskRecord {
   dueDate: string;
   status: TaskStatus;
   priority: TaskPriority;
+  /** 체크리스트가 있으면 완료 비율, 없으면 체크리스트 도입 전에 직접 입력한 값이다. */
   progress: number;
+  /** 없으면 체크리스트 도입 전에 진행률만 저장한 업무다. */
+  checklist?: ChecklistItem[];
   sourceMessageId?: string;
   requestId?: string;
 }
@@ -81,7 +84,10 @@ export interface ActivityData {
   }[];
 }
 
-export interface VisibleTask extends Omit<TaskRecord, "sourceMessageId" | "requestId"> {
+export interface VisibleTask extends Omit<TaskRecord, "sourceMessageId" | "requestId" | "checklist"> {
+  checklist: ChecklistItem[];
+  /** 체크리스트 없이 직접 입력해 둔 예전 진행률. 체크리스트로 계산한 값이면 null이다. */
+  legacyProgress: number | null;
   overdue: boolean;
   source: { messageId: string; conversationId: string } | null;
 }
@@ -122,7 +128,7 @@ export interface ActivitySnapshot {
   notices: Notice[];
   notifications: VisibleNotification[];
   uncheckedNotificationCount: number;
-  counts: { assigned: number; inProgress: number; unread: number };
+  counts: { assigned: number; open: number; dueToday: number; overdue: number; inProgress: number; unread: number };
 }
 
 const kstDateFormatter = new Intl.DateTimeFormat("sv-SE", {
@@ -131,6 +137,14 @@ const kstDateFormatter = new Intl.DateTimeFormat("sv-SE", {
 
 export function seoulDate(date: Date): string {
   return kstDateFormatter.format(date);
+}
+
+/** 기한 지남 → 오늘 마감 → 이후 마감 → 완료 순서. 서울 날짜의 '오늘'을 기준으로 한다. */
+export function sortTasksByDue<T extends Pick<VisibleTask, "status" | "dueDate" | "updatedAt">>(tasks: readonly T[], today: string): T[] {
+  const group = (task: T) => task.status === "완료" ? 3 : task.dueDate < today ? 0 : task.dueDate === today ? 1 : 2;
+  return [...tasks].sort((a, b) => group(a) - group(b)
+    || (group(a) === 3 ? b.dueDate.localeCompare(a.dueDate) : a.dueDate.localeCompare(b.dueDate))
+    || b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export function createActivityData(seededAt: string): ActivityData {
@@ -186,7 +200,7 @@ export function activityForAccount(
     return {
       tasks: [], workLogs: [], conversations: [], messages: [], events: [], todayEvents: [], notices: [],
       notifications: [], uncheckedNotificationCount: 0,
-      counts: { assigned: 0, inProgress: 0, unread: 0 },
+      counts: { assigned: 0, open: 0, dueToday: 0, overdue: 0, inProgress: 0, unread: 0 },
     };
   }
 
@@ -220,13 +234,19 @@ export function activityForAccount(
   const { messages, byId: messageById } = projectMessages(data, channelsById, actor.id);
 
   const tasks = data.tasks.filter(task => canReadTask(actor, task)).map((task): VisibleTask => {
-    const { sourceMessageId, requestId: _requestId, ...details } = task;
+    const { sourceMessageId, requestId: _requestId, checklist, ...details } = task;
     const message = sourceMessageId ? messageById.get(sourceMessageId) : undefined;
     const channel = message && channelsById.get(message.conversationId);
     const source = message && canOpenTaskSource(actor, task, message, channel ?? null)
       ? { messageId: message.id, conversationId: message.conversationId }
       : null;
-    return { ...details, source, overdue: task.status !== "완료" && task.dueDate < today };
+    const legacy = checklist === undefined && task.progress > 0;
+    return {
+      ...details, source, overdue: task.status !== "완료" && task.dueDate < today,
+      checklist: (checklist ?? []).map(item => ({ ...item })),
+      progress: checklist ? checklistProgress(checklist) : task.progress,
+      legacyProgress: legacy ? task.progress : null,
+    };
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   const events = data.events.filter(event => {
@@ -242,6 +262,7 @@ export function activityForAccount(
   })).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
   const notifications = notificationList(data, actor.id, tasks, messages, conversations);
   const assigned = tasks.filter(task => task.assigneeId === actor.id);
+  const open = assigned.filter(task => task.status !== "완료");
   const workLogs = (data.workLogs ?? [])
     .filter(log => canReadWorkLog(actor, log.authorId))
     .map(({ requestId: _requestId, ...log }) => log)
@@ -251,6 +272,9 @@ export function activityForAccount(
     uncheckedNotificationCount: notifications.filter(item => item.checkedAt === null).length,
     counts: {
       assigned: assigned.length,
+      open: open.length,
+      dueToday: open.filter(task => task.dueDate === today).length,
+      overdue: open.filter(task => task.overdue).length,
       inProgress: assigned.filter(task => task.status === "진행 중").length,
       unread: messages.filter(message => message.unread).length,
     },

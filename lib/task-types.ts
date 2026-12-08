@@ -3,6 +3,21 @@ export const TASK_PRIORITIES = ["낮음", "보통", "높음", "긴급"] as const
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
+export const CHECKLIST_MAX_ITEMS = 20;
+export const CHECKLIST_TEXT_MAX = 80;
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/** 체크리스트 완료 비율. 항목이 없으면 0%, 모두 체크하면 100%다. */
+export function checklistProgress(items: readonly Pick<ChecklistItem, "done">[]): number {
+  if (!items.length) return 0;
+  return Math.round(items.filter(item => item.done).length / items.length * 100);
+}
+
 export interface CreateTaskInput {
   requestId: string;
   title: string;
@@ -11,14 +26,21 @@ export interface CreateTaskInput {
   assigneeId: string;
   dueDate: string;
   priority: TaskPriority;
+  /** 요청자가 미리 적어 두는 수행 항목. 비워 두어도 요청할 수 있다. */
+  checklist?: string[];
   source?: { messageId: string; conversationId: string } | null;
 }
 
-export interface TaskProgressInput {
+export interface TaskStatusInput {
   status: TaskStatus;
-  progress: number;
   expectedUpdatedAt: string;
 }
+
+export type ChecklistChange =
+  | { type: "add"; itemId: string; text: string }
+  | { type: "toggle"; itemId: string; done: boolean }
+  | { type: "edit"; itemId: string; text: string }
+  | { type: "remove"; itemId: string };
 
 export interface WorkLogFields {
   workDate: string;

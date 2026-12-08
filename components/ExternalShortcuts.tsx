@@ -1,25 +1,25 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { Building2, ExternalLink, MessagesSquare } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { saveShortcut, type ShortcutKind, type ShortcutSetting, type WorkspaceSnapshot } from "../lib/workspace";
 
 const programs = [
-  { kind: "erp", label: "ERP", Icon: Building2 },
-  { kind: "channelTalk", label: "채널톡", Icon: MessagesSquare },
+  { kind: "erp", label: "ERP" },
+  { kind: "channelTalk", label: "채널톡" },
 ] as const;
 
-export function Shortcuts({ shortcuts }: Pick<WorkspaceSnapshot, "shortcuts">) {
+export function Shortcuts({ shortcuts, compact = false }: Pick<WorkspaceSnapshot, "shortcuts"> & { compact?: boolean }) {
   const [selected, setSelected] = useState<ShortcutKind | null>(null);
   return <div className="ws-shortcuts">
-    <p className="ws-side-label">외부 프로그램</p>
-    {programs.map(({kind, label, Icon}) => {
-      const content = <><Icon size={17} aria-hidden="true" /><span>{label} 바로가기</span>
-        <ExternalLink size={13} className="ws-shortcut-arrow" aria-hidden="true" /></>;
+    <p className="ws-side-label">바로가기</p>
+    {programs.map(({kind, label}) => {
+      const content = <><ExternalLink size={20} strokeWidth={1.8} aria-hidden="true" />
+        <span className="ws-nav-label">{label}<span className="sr-only"> 바로가기</span></span></>;
       const url = shortcuts[kind].url;
       return url
         ? <a key={kind} href={url} target="_blank" rel="noopener noreferrer" title={label + " 새 탭에서 열기"}>{content}</a>
-        : <button type="button" key={kind} onClick={() => setSelected(kind)}>{content}</button>;
+        : <button type="button" key={kind} title={compact ? label + " 바로가기" : undefined} onClick={() => setSelected(kind)}>{content}</button>;
     })}
     <div role="status" className="ws-shortcut-status">{selected && !shortcuts[selected].url &&
       programs.find(item => item.kind === selected)?.label + " 주소가 설정되지 않았습니다."}</div>
