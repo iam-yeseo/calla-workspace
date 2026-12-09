@@ -131,6 +131,12 @@ async function taskRecovery(page) {
   assert.deepEqual(await storedRecords(page, id), previous);
   await checks.getByRole('alert').getByRole('button', { name: '다시 시도' }).click();
   await detail.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
+  // 진행률은 저장 직후 갱신되고 입력란은 저장 호출이 끝난 다음 비워지므로, 비워질 때까지 기다린 뒤 확인한다.
+  await draft.evaluate(input => new Promise(resolve => {
+    const started = Date.now();
+    const check = () => !input.value || Date.now() - started > 3000 ? resolve() : requestAnimationFrame(check);
+    check();
+  }));
   assert.equal(await draft.inputValue(), '');
   assert.deepEqual((await storedRecords(page, id)).task.checklist.map(row => row[0]), ['배선 점검', '출력 확인', '예비 앰프 전원 확인']);
 

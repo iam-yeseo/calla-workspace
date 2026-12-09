@@ -32,13 +32,19 @@ function conversation(row: Row) {
   if (row.kind === "department") return id(row.departmentId);
   if (row.kind !== "group" && row.kind !== "dm") return false;
   if (!ids(row.memberIds) || new Set(row.memberIds).size !== row.memberIds.length) return false;
-  return row.kind === "dm" ? row.memberIds.length === 2 : row.memberIds.length >= 2;
+  // 그룹은 참여자가 나가면 한 명만 남을 수 있다. 마지막 한 명이 나가면 대화방 기록을 지운다.
+  return row.kind === "dm" ? row.memberIds.length === 2 : row.memberIds.length >= 1;
+}
+
+function systemNotice(value: unknown) {
+  return object(value) && (value.kind === "invite" || value.kind === "join" || value.kind === "leave")
+    && optional(value.targetIds, ids);
 }
 
 function message(row: Row) {
   return id(row.conversationId) && id(row.authorId) && string(row.body) && instant(row.createdAt) && ids(row.readBy)
     && optional(row.editedAt, instant) && optional(row.deletedAt, instant) && optional(row.mentionIds, ids)
-    && optional(row.threadRootId, id) && optional(row.replyToId, id)
+    && optional(row.threadRootId, id) && optional(row.replyToId, id) && optional(row.system, systemNotice)
     && optional(row.attachments, value => records(value, file => string(file.name) && string(file.type)
       && typeof file.size === "number" && Number.isSafeInteger(file.size) && file.size >= 0))
     && optional(row.reactions, value => Array.isArray(value) && value.every(reaction =>

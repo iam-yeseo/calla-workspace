@@ -71,7 +71,8 @@ export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot;
   ];
   // 대화방마다 가장 최근 메시지 한 건과 읽지 않은 수를 보여 준다. 합계는 메신저 배지와 같다.
   const threads = activity.conversations.map(conversation => {
-    const messages = activity.messages.filter(message => message.conversationId === conversation.id && !message.deletedAt);
+    // 초대·입장·나가기 안내는 사람이 보낸 메시지가 아니므로 최근 메시지에서 뺀다.
+    const messages = activity.messages.filter(message => message.conversationId === conversation.id && !message.deletedAt && !message.system);
     return { conversation, latest: messages[0], unread: messages.filter(message => message.unread).length };
   }).filter(item => item.latest).sort((a, b) => b.latest.createdAt.localeCompare(a.latest.createdAt)).slice(0, 3);
   const person = (id: string) => employees.find(item => item.id === id);

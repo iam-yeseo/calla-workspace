@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   ArrowLeft, Hash,
-  MessagesSquare, Search, SquarePen, UsersRound, X,
+  MessagesSquare, Search, Settings2, SquarePen, UsersRound, X,
 } from "lucide-react";
 import type { VisibleConversation, VisibleMessage } from "../lib/activity";
 import {
@@ -15,6 +15,8 @@ import { Dialog } from "./Dialog";
 import { MessageComposer, type ComposerValue, type ComposerContext } from "./MessageComposer";
 import { MessageRow } from "./MessageRow";
 import { employeeDetail } from "./messenger-employee-label";
+import { ConversationSettings } from "./ConversationSettings";
+import { readNameDetail, saveNameDetail, systemText, type NameDetail } from "./messenger-display";
 import { Unavailable } from "./ActivityWorkspace";
 import "./messenger-workspace.css";
 
@@ -180,10 +182,20 @@ interface FeedProps {
   closeHref?: string;
   listHref?: string;
   fromSearch: boolean;
+  nameDetail: NameDetail;
+  onSettings?: () => void;
   rememberThreadOpener: () => void;
 }
 
-function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,listHref="#messenger",fromSearch,rememberThreadOpener}: FeedProps) {
+// 같은 사람이 5분 안에 이어 보낸 메시지는 한 묶음으로 보고 아바타와 이름을 첫 말풍선에만 둔다.
+const RUN_GAP = 5 * 60_000;
+function sameRun(a: VisibleMessage | undefined, b: VisibleMessage | undefined) {
+  return Boolean(a && b && !a.system && !b.system && !a.deletedAt && !b.deletedAt && a.authorId === b.authorId
+    && dateKey.format(new Date(a.createdAt)) === dateKey.format(new Date(b.createdAt))
+    && Math.abs(Date.parse(b.createdAt) - Date.parse(a.createdAt)) < RUN_GAP);
+}
+
+function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,listHref="#messenger",fromSearch,nameDetail,onSettings,rememberThreadOpener}: FeedProps) {
   const [editing, setEditing] = useState<VisibleMessage | null>(null);
   const [error,setError] = useState("");
   const [retryRead, setRetryRead] = useState(0);
@@ -193,6 +205,8 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
   const previousLast = useRef<string | undefined>(undefined);
   const wasVisible = useRef(false);
   const followLatest = useRef(true);
+  // 대화를 연 뒤에 도착하거나 보낸 메시지만 등장 모션을 준다. 처음부터 있던 메시지는 그대로 둔다.
+  const [initialIds] = useState(() => new Set(rows.map(message => message.id)));
   const current = workspace.current!;
   const thread = Boolean(root);
   const selected = focusId ? rows.find(message => message.id === focusId) : undefined;
@@ -318,7 +332,8 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
           <a className="ms-tool ms-thread-close" href={closeHref} aria-label="스레드 닫기"><X size={18}/></a></> :
           <><ConversationIcon conversation={conversation} workspace={workspace}/><div className="ms-room-title"><h2 tabIndex={-1} title={conversation.title}>{conversation.title}</h2>
             <small>{kindLabels[conversation.kind]} · 참여자 {conversation.memberIds.length}명</small></div>
-            <a className="ms-tool ms-header-search" href="#messenger?search=1" aria-label="대화에서 메시지 검색"><Search size={18}/></a></>}
+            <a className="ms-tool ms-header-search" href="#messenger?search=1" aria-label="대화에서 메시지 검색"><Search size={18}/></a>
+            <button className="ms-tool ms-header-settings" type="button" aria-label="대화 설정" title="대화 설정" onClick={onSettings}><Settings2 size={18}/></button></>}
       </div>
       {fromSearch && <a className="ms-result-back" href="#messenger?search=1"><ArrowLeft size={13}/>검색 결과로</a>}
     </div>
@@ -329,10 +344,16 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
         const day = dayFormat.format(new Date(message.createdAt));
         const previous = rows[index-1];
         const firstDay = !previous || dayFormat.format(new Date(previous.createdAt)) !== day;
-        return <div className="ms-feed-entry" key={message.id}>
+        // 스레드에서는 원문과 첫 답글 사이에 구분선이 있으므로 둘을 한 묶음으로 잇지 않는다.
+        const next = thread && index === 0 ? undefined : rows[index+1];
+        const grouped = !(thread && index === 1) && sameRun(previous,message);
+        const showTime = !(sameRun(message,next) && timeFormat.format(new Date(message.createdAt)) === timeFormat.format(new Date(next!.createdAt)));
+        return <div className="ms-feed-entry" key={message.id} data-new={initialIds.has(message.id) ? undefined : "true"}>
           {!thread && firstDay && <div className="ms-date-divider"><span>{day}</span></div>}
           {thread && index === 1 && <div className="ms-thread-divider">답글 {rows.length-1}개</div>}
+          {message.system ? <p className="ms-system"><span>{systemText(message,workspace.employees)}</span></p> :
           <MessageRow workspace={workspace} message={message} replyTo={all.find(item => item.id === message.replyToId)}
+            grouped={grouped} showTime={showTime} direct={conversation.kind === "dm"} nameDetail={nameDetail}
             replyCount={all.filter(item => item.threadRootId === message.id && !item.deletedAt).length}
             highlighted={selected?.id === message.id} inThread={thread}
             linkedTasks={workspace.activity.tasks.filter(task => task.source?.messageId === message.id)}
@@ -340,7 +361,7 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
             onTask={() => { void taskSource(message); }} onOpenTask={id => { window.location.hash="#tasks/"+encodeURIComponent(id); }}
             onDelete={() => deleteMessage(current.id,message.id,message.editedAt)}
             onReact={emoji => toggleMessageReaction(current.id,message.id,emoji,!message.reactions.some(reaction=>reaction.emoji===emoji && reaction.employeeId===current.id))}
-            onAttachment={id => readAttachment(current.id,message.id,id)} />
+            onAttachment={id => readAttachment(current.id,message.id,id)} />}
         </div>;
       })}
     </div>
@@ -358,10 +379,19 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
   const previousPane = useRef<{conversation?:string;thread?:string}>({});
   const [creating,setCreating] = useState(false);
   const [search,setSearch] = useState("");
+  const [settingsFor,setSettingsFor] = useState<string | null>(null);
   const searchPosition = useRef(0);
   // 대화에서 목록으로 돌아갈 때 보고 있던 ‘안 읽음’·대화 종류·직원 필터를 그대로 연다.
   const ownerId = workspace.current?.id;
   const [listHref,setListHref] = useState(() => rememberedList(ownerId));
+  // 이름 옆에 직급·부서를 붙일지는 직원마다 이 브라우저에 기억한다.
+  const [names,setNames] = useState(() => ({owner:ownerId,value:readNameDetail(ownerId)}));
+  if (names.owner !== ownerId) setNames({owner:ownerId,value:readNameDetail(ownerId)});
+  const nameDetail = names.value;
+  function chooseNameDetail(value: NameDetail) {
+    setNames({owner:ownerId,value});
+    if (ownerId) saveNameDetail(ownerId,value);
+  }
   const listQuery = params.toString();
   const openList = !itemId && !params.has("search") ? "#messenger" + (listQuery ? "?" + listQuery : "") : null;
   if (openList && openList !== listHref) setListHref(openList);
@@ -487,13 +517,15 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
             <h2>{kindLabels[channelKind]} <span>{category.length}</span></h2>
             {category.map(({channel,latest,unread})=>{
               const author = workspace.employees.find(person => person.id === latest?.authorId)?.name;
+              const preview = !latest ? "아직 메시지가 없습니다." : latest.system ? systemText(latest,workspace.employees)
+                : (author ? author+" · " : "") + (latest.body || "첨부파일");
               return <a className="ms-channel-link" key={channel.id} href={conversationHref(channel.id)} aria-current={channel.id===selected?.id ? "page" : undefined}>
                 <ConversationIcon conversation={channel} workspace={workspace}/>
                 <span className="ms-channel-line">
                   <strong>{channel.title}</strong>
-                  <small>{latest ? (author ? author+" · " : "") + (latest.body || "첨부파일") : "아직 메시지가 없습니다."}</small>
+                  <small>{preview}</small>
                 </span>
-                {unread>0 && <span className="ms-unread-count" aria-label={`읽지 않은 메시지 ${unread}개`}>{unread}</span>}
+                {unread>0 && <span className="ms-unread-count" key={unread} aria-label={`읽지 않은 메시지 ${unread}개`}>{unread}</span>}
               </a>;
             })}
           </section> : null;
@@ -508,14 +540,19 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
     {searchMode ? <SearchPane workspace={workspace} query={search} setQuery={setSearch} position={searchPosition}/> :
       selected ? <>
         <ChatPane key={selected.id} workspace={workspace} conversation={selected} all={all} rows={mainRows}
-          focusId={focusInRoom} fromSearch={fromSearch && !root} listHref={listHref} rememberThreadOpener={rememberThreadOpener}/>
+          focusId={focusInRoom} fromSearch={fromSearch && !root} listHref={listHref} nameDetail={nameDetail}
+          onSettings={()=>setSettingsFor(selected.id)} rememberThreadOpener={rememberThreadOpener}/>
         {root && <ChatPane key={selected.id+":"+root.id} workspace={workspace} conversation={selected} all={all} rows={threadRows}
-          root={root} reply={reply} focusId={target?.id} closeHref={closeHref} fromSearch={fromSearch} rememberThreadOpener={rememberThreadOpener}/>}
+          root={root} reply={reply} focusId={target?.id} closeHref={closeHref} fromSearch={fromSearch} nameDetail={nameDetail}
+          rememberThreadOpener={rememberThreadOpener}/>}
       </> : <section className="ms-welcome">
         <span className="ms-welcome-icon"><MessagesSquare size={32} strokeWidth={1.6} aria-hidden="true"/></span>
         <h2>대화를 선택하세요</h2><p>목록에서 대화를 열거나 직원과 새 대화를 시작하세요.</p>
         <button type="button" className="ms-start-button" onClick={()=>setCreating(true)}><SquarePen size={16}/>새 대화 시작</button>
       </section>}
     {creating && <StartConversation workspace={workspace} initialPeer={employee?.id} onClose={()=>setCreating(false)}/>}
+    {selected && settingsFor === selected.id && <ConversationSettings workspace={workspace} conversation={selected}
+      nameDetail={nameDetail} onNameDetail={chooseNameDetail} onClose={()=>setSettingsFor(null)}
+      onLeft={()=>{ setSettingsFor(null); window.location.replace(listHref); }}/>}
   </div>;
 }

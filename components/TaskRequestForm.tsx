@@ -18,7 +18,7 @@ export function TaskRequestForm({ workspace, params }: { workspace: WorkspaceSna
   let source: Source | undefined;
   if (conversationId !== null || messageId !== null) {
     const message = workspace.activity.messages.find(row =>
-      row.id === messageId && row.conversationId === conversationId && !row.deletedAt);
+      row.id === messageId && row.conversationId === conversationId && !row.deletedAt && !row.system);
     if (!message) return <Unavailable back="#messenger" label="대화 목록으로" />;
     source = { conversationId: message.conversationId, messageId: message.id };
   }
