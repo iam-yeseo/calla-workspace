@@ -3,6 +3,12 @@ import { chromium } from 'playwright-core';
 import { pathToFileURL } from 'node:url';
 
 export const target = process.env.BASE_URL || 'http://localhost:3000';
+/** 배치를 재기 전에 진행 중인 전환(사이드바 폭, 화면·패널 등장)이 끝나기를 기다린다. 무한 반복 표시는 기다리지 않는다. */
+export function settled(page) {
+  return page.evaluate(() => Promise.all(document.getAnimations()
+    .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+    .map(animation => animation.finished.catch(() => {}))));
+}
 export function launchBrowser() {
   return chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || '/usr/bin/chromium',

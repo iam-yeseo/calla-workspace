@@ -113,9 +113,9 @@ button:disabled{cursor:default}
 @media(max-width:767px){input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}.mobile-title-dup{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}}
 
 /* ── 마이크로인터랙션 ───────────────────────────────────────────────
-   하루에 수십 번 보는 동작(누름·호버·선택)은 160ms 안팎으로 짧고 작게, 가끔 여는 것(메뉴·대화상자·
-   옆 패널·알림·확인 안내)만 등장 모션을 준다. 키보드로 여는 멘션 목록, 화면 이동, 목록 갱신,
-   배지 숫자에는 모션을 넣지 않는다. 움직임은 transform·opacity만 쓴다. */
+   하루에 수십 번 보는 동작(누름·호버·선택)은 160ms 안팎으로 짧고 작게, 화면·목록·패널이 새로
+   나타날 때는 0.3초 안쪽의 등장 모션을 준다. 키보드로 날짜·항목을 옮기는 동작은 움직이지 않는다.
+   사이드바 폭을 빼면 움직임은 transform·opacity(translate·scale 포함)만 쓴다. */
 :root{--ease-out:cubic-bezier(.23,1,.32,1);--ease-in-out:cubic-bezier(.77,0,.175,1);--press-scale:.97;--press-scale-wide:.985;--enter-shift:8px;--pop-scale:.97}
 
 /* 색이 바뀌는 상태(호버·선택·포커스한 입력란 테두리)는 끊기지 않게 바꾼다. */
@@ -162,10 +162,76 @@ button:disabled{cursor:default}
 .tk-check input:checked+.tk-check-box svg{opacity:1;transform:none}
 .task-progress-track i{transition:transform 320ms var(--ease-out),background-color 150ms ease}
 
+/* ── 한 단계 더: 화면·목록·메시지·배지에도 짧은 모션 ──────────────────────────
+   화면 본문 전환과 달력 월 이동은 컴포넌트에서 Web Animations API로 건다(WorkspaceShell, CalendarWorkspace).
+   여기서는 새로 그려지는 요소의 등장을 다룬다. 채움은 backwards만 써서 끝난 뒤 transform이 남지 않는다. */
+:root{--row-shift:6px;--pop-in-from:.96;--badge-from:.6;--badge-peak:1.15}
+@keyframes row-in{from{opacity:0;transform:translateY(var(--row-shift))}}
+@keyframes fade-in{from{opacity:0}}
+@keyframes pop-in{from{opacity:0;transform:scale(var(--pop-in-from))}}
+@keyframes badge-pop{0%{opacity:0;transform:scale(var(--badge-from))}60%{opacity:1;transform:scale(var(--badge-peak))}}
+@keyframes side-swap-a{from{opacity:0}}
+@keyframes side-swap-b{from{opacity:0}}
+
+/* 본문이 들어오는 동안 화면 밖으로 밀린 부분 때문에 스크롤바가 생기지 않게 한다. */
+.ws-main{overflow:clip}
+
+/* 목록 줄과 카드는 위에서부터 차례로 나타난다. 간격은 뒤로 갈수록 줄여 전체가 0.2초 안에 끝난다. */
+:where(.db-stats,.db-grid,.db-task-list,.db-event-list,.db-message-list,.db-notice-list,.tk-table,.nt-list,.nc-group ul,.org-branches,.org-members,.wl-history ul,.ms-category,.ws-module-list,.adm-catalog-grid,.cl-agenda-list,.ak-candidates,.tk-checklist)>*{animation:row-in 280ms var(--ease-out) backwards}
+:where(.org-directory tbody)>tr{animation:fade-in 240ms ease backwards}
+:where(.db-stats,.db-grid,.db-task-list,.db-event-list,.db-message-list,.db-notice-list,.tk-table,.nt-list,.nc-group ul,.org-branches,.org-members,.wl-history ul,.ms-category,.ws-module-list,.adm-catalog-grid,.cl-agenda-list,.ak-candidates,.tk-checklist,.org-directory tbody)>*{
+  &:nth-child(2){animation-delay:30ms}&:nth-child(3){animation-delay:55ms}&:nth-child(4){animation-delay:80ms}
+  &:nth-child(5){animation-delay:100ms}&:nth-child(6){animation-delay:120ms}&:nth-child(7){animation-delay:135ms}
+  &:nth-child(8){animation-delay:150ms}&:nth-child(n+9){animation-delay:160ms}
+}
+
+/* 메신저: 대화를 바꾸면 본문이 옅게 나타나고, 연 뒤에 오가는 메시지는 아래에서 살짝 커지며 붙는다.
+   (아래로 밀었다 올리면 맨 아래 스크롤 위치가 흔들리므로 크기만 바꾼다.) */
+.ms-conversation,.ms-search-pane,.ms-welcome{animation:fade-in 200ms ease backwards}
+.ms-feed-entry[data-new]{transform-origin:left bottom;animation:pop-in 240ms var(--ease-out) backwards}
+.mr-reactions>*,.mc-file{animation:pop-in 180ms var(--ease-out) backwards}
+/* 멘션 목록은 입력란 바로 위에서 올라온다. */
+.mc-mention-menu{transform-origin:left bottom;transition:opacity 140ms var(--ease-out),transform 140ms var(--ease-out)}
+@starting-style{.mc-mention-menu{opacity:0;transform:translateY(4px) scale(.98)}}
+@media(min-width:768px){
+  .ms-thread{transition:opacity 220ms var(--ease-out),transform 220ms var(--ease-out)}
+  @starting-style{.ms-thread{opacity:0;transform:translateX(var(--enter-shift))}}
+}
+@media(max-width:767px){.ms-thread{animation:fade-in 200ms ease backwards}}
+
+/* 열려 있는 옆 패널에서 다른 업무를 고르면 틀은 그대로 두고 내용만 옅게 바뀐다. */
+.tk-detail>*{animation:fade-in 200ms ease backwards}
+
+/* 숫자 배지는 값이 바뀔 때 한 번 튀어 오른다. */
+.ws-count,.ws-bell-count,.ms-unread-count{animation:badge-pop 320ms var(--ease-out) backwards}
+
+/* 저장 결과·오류 안내는 생긴 자리에서 나타난다. */
+.tk-success,.tk-error,.ms-feedback,.ms-error,.mc-error,.nt-error,.wl-error,.wl-warning,.adm-feedback,.ak-error{animation:row-in 200ms var(--ease-out) backwards}
+
+/* 사이드바: 폭이 부드럽게 바뀌고, 모양이 달라지는 머리·계정 영역과 메뉴 이름은 옅게 나타난다.
+   배치를 다시 계산하는 속성이지만 직원이 가끔 누르는 동작이라 0.24초만 쓴다. */
+.ws-sidebar{transition:width 240ms var(--ease-out)}
+.ws-main{transition:margin-left 240ms var(--ease-out)}
+.ws-shell[data-sidebar="collapsed"] .ws-sidebar :is(.ws-side-top,.ws-sidebar-foot){animation:side-swap-a 240ms ease}
+.ws-shell[data-sidebar="expanded"] .ws-sidebar :is(.ws-side-top,.ws-sidebar-foot,.ws-nav-label,.ws-side-label){animation:side-swap-b 240ms ease}
+
+/* 로그인 화면은 가끔 보므로 조금 더 여유 있게 들어온다. */
+.ak-intro,.ak-main>*{animation:row-in 420ms var(--ease-out) backwards}
+.ak-main>:nth-child(2){animation-delay:70ms}
+.ak-hero-art{animation:fade-in 600ms ease backwards}
+
+/* 마우스를 올리면 다음 동작을 가리키는 화살표와 아이콘이 조금 움직인다. 터치 기기에서는 쓰지 않는다. */
+:where(.db-task-arrow,.tk-row-arrow,.ws-row-arrow,.nc-arrow,.nt-chevron,.wl-chevron,.db-card-head>a svg){transition:translate 160ms var(--ease-out)}
+:where(.ws-side-nav a svg,.db-stat-icon,.ws-module-icon,.ms-channel-icon){transition:scale 160ms var(--ease-out),color 150ms ease}
+@media(hover:hover) and (pointer:fine){
+  :is(.db-task-list>*,.db-notice,.tk-row,.ws-module-row,.nc-row,.nt-row,.wl-history a):hover :is(.db-task-arrow,.tk-row-arrow,.ws-row-arrow,.nc-arrow,.nt-chevron,.wl-chevron),.db-card-head>a:hover svg{translate:var(--hover-nudge,3px) 0}
+  .ws-side-nav a:hover svg,.db-stats a:hover .db-stat-icon,.ws-module-row:hover .ws-module-icon,.ms-channel-link:hover .ms-channel-icon{scale:var(--hover-scale,1.08)}
+}
+
 /* 움직임 줄이기: 위치·크기 변화는 없애고, 이해를 돕는 짧은 투명도·색 전환만 남긴다. */
 @media(prefers-reduced-motion:reduce){
-  :root{--press-scale:1;--press-scale-wide:1;--enter-shift:0px;--pop-scale:1}
-  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important}
-  .ws-mobile-nav a:active svg,.tk-check-box svg{transform:none!important}
-  .task-progress-track i{transition:none}
+  :root{--press-scale:1;--press-scale-wide:1;--enter-shift:0px;--pop-scale:1;--row-shift:0px;--pop-in-from:1;--badge-from:1;--badge-peak:1;--hover-nudge:0px;--hover-scale:1}
+  *,*::before,*::after{scroll-behavior:auto!important;animation-delay:0s!important}
+  .ws-mobile-nav a:active svg,.tk-check-box svg,.mc-mention-menu{transform:none!important}
+  .task-progress-track i,.ws-sidebar,.ws-main{transition:none}
 }

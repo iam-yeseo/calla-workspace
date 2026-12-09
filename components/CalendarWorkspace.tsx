@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, List, X } from "lucide-react";
 import { seoulDate, type VisibleEvent } from "../lib/activity";
 import { calendarDayEvents, calendarMonthDays, isCalendarDate, offsetCalendarDay, shiftCalendarMonth } from "../lib/calendar";
@@ -138,6 +138,21 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
     return ()=>cancelAnimationFrame(frame);
   },[itemId,query]);
 
+  const month=view.day.slice(0,7);
+  // 달이 바뀌면 달력이 넘어가는 방향으로 짧게 들어온다. 키보드로 날짜를 옮길 때는 움직이지 않는다.
+  const shownMonth = useRef(month);
+  const byKeyboard = useRef(false);
+  useLayoutEffect(() => {
+    const before = shownMonth.current;
+    const keyboard = byKeyboard.current;
+    shownMonth.current = month;
+    byKeyboard.current = false;
+    const body = grid.current;
+    if (before === month || keyboard || !body || typeof body.animate !== "function") return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    body.animate([{ opacity: 0, transform: still ? "none" : `translateX(${month > before ? 12 : -12}px)` }, { opacity: 1, transform: "none" }],
+      { duration: still ? 150 : 220, easing: "cubic-bezier(.23,1,.32,1)" });
+  }, [month]);
   if (!current) return null;
   if (itemId && !event) return <Unavailable back="#calendar" label="캘린더로 돌아가기"/>;
   const fromHome=Boolean(event) && params.get("from")==="home";
@@ -147,7 +162,6 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
   const days=calendarMonthDays(view.day);
   const dates=new Map(days.map(day=>[day, calendarDayEvents(visible, day)]));
   const daily=dates.get(view.day) ?? [];
-  const month=view.day.slice(0,7);
   const monthHasEvents=days.some(day=>day.startsWith(month) && dates.get(day)!.length>0);
 
   function latestView() {
@@ -189,7 +203,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
       case "PageDown": next=shiftCalendarMonth(day,1);break;
       default:return;
     }
-    key.preventDefault();selectDay(next,"day");
+    key.preventDefault();byKeyboard.current=true;selectDay(next,"day");
   }
   function remember(source:string,id:string) {
     lastLink.current={source,eventId:id,scroll:window.scrollY};

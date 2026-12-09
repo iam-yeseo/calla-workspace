@@ -3,7 +3,7 @@
 // 완료·삭제 확인 도중 다른 창에서 값이 바뀌거나 변경 알림을 놓친 경우,
 // 저장소가 일시적으로 실패했을 때 입력하던 체크 항목 문구의 보존, 계정이 바뀐 뒤 이전 직원 화면의 닫힘.
 import assert from 'node:assert/strict';
-import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, settled, target } from './browser-helpers.mjs';
 
 const desktop = { viewport: { width: 1440, height: 900 } };
 const tablet = { viewport: { width: 768, height: 1024 } };
@@ -168,6 +168,7 @@ async function calendarOnTablet(page) {
   const board = page.locator('.cl-board');
   const panel = main(page).getByRole('region', { name: '선택한 날짜 일정' });
   await panel.waitFor();
+  await settled(page);
   let [left, right] = [await board.boundingBox(), await panel.boundingBox()];
   assert.ok(right.x >= left.x + left.width, '사이드바를 접은 768px에서는 일정 패널이 달력 옆에 있다');
 
@@ -177,6 +178,7 @@ async function calendarOnTablet(page) {
   await main(page).getByRole('heading', { level: 2, name: seoulMonth(1) }).waitFor();
   await main(page).getByRole('button', { name: '오늘', exact: true }).click();
   await main(page).getByRole('heading', { level: 2, name: seoulMonth(0) }).waitFor();
+  await settled(page);
   [left, right] = [await board.boundingBox(), await panel.boundingBox()];
   assert.ok(right.y >= left.y + left.height, '일정 패널이 달력 아래에 있다');
   const today = await main(page).getByRole('button', { name: '오늘', exact: true }).boundingBox();

@@ -79,7 +79,8 @@
 .ws-shell[data-sidebar="collapsed"] :is(.ws-side-nav, .ws-shortcuts) { padding: 0 16px; }
 .ws-shell[data-sidebar="collapsed"] .ws-side-label { height: 1px; margin: 12px 0; padding: 0; overflow: hidden; background: var(--ws-line); color: transparent; font-size: 0; }
 .ws-shell[data-sidebar="collapsed"] .ws-side-nav > .ws-side-label:first-child { display: none; }
-.ws-shell[data-sidebar="collapsed"] :is(.ws-side-nav a, .ws-shortcuts :is(a,button)) { justify-content: center; padding: 0; }
+/* 아이콘(20px)을 40px 칸 가운데에 두되, 폭이 줄어드는 동안 아이콘이 가운데로 튀지 않게 왼쪽 여백으로 맞춘다. */
+.ws-shell[data-sidebar="collapsed"] :is(.ws-side-nav a, .ws-shortcuts :is(a,button)) { padding: 0 10px; }
 .ws-shell[data-sidebar="collapsed"] .ws-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ws-shell[data-sidebar="collapsed"] .ws-side-nav .ws-count { position: absolute; top: -2px; right: -2px; box-shadow: 0 0 0 2px var(--color-surface-white); }
 .ws-shell[data-sidebar="collapsed"] .ws-shortcut-status { display: none; }

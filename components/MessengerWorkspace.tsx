@@ -193,6 +193,8 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
   const previousLast = useRef<string | undefined>(undefined);
   const wasVisible = useRef(false);
   const followLatest = useRef(true);
+  // 대화를 연 뒤에 도착하거나 보낸 메시지만 등장 모션을 준다. 처음부터 있던 메시지는 그대로 둔다.
+  const [initialIds] = useState(() => new Set(rows.map(message => message.id)));
   const current = workspace.current!;
   const thread = Boolean(root);
   const selected = focusId ? rows.find(message => message.id === focusId) : undefined;
@@ -329,7 +331,7 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
         const day = dayFormat.format(new Date(message.createdAt));
         const previous = rows[index-1];
         const firstDay = !previous || dayFormat.format(new Date(previous.createdAt)) !== day;
-        return <div className="ms-feed-entry" key={message.id}>
+        return <div className="ms-feed-entry" key={message.id} data-new={initialIds.has(message.id) ? undefined : "true"}>
           {!thread && firstDay && <div className="ms-date-divider"><span>{day}</span></div>}
           {thread && index === 1 && <div className="ms-thread-divider">답글 {rows.length-1}개</div>}
           <MessageRow workspace={workspace} message={message} replyTo={all.find(item => item.id === message.replyToId)}
@@ -493,7 +495,7 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
                   <strong>{channel.title}</strong>
                   <small>{latest ? (author ? author+" · " : "") + (latest.body || "첨부파일") : "아직 메시지가 없습니다."}</small>
                 </span>
-                {unread>0 && <span className="ms-unread-count" aria-label={`읽지 않은 메시지 ${unread}개`}>{unread}</span>}
+                {unread>0 && <span className="ms-unread-count" key={unread} aria-label={`읽지 않은 메시지 ${unread}개`}>{unread}</span>}
               </a>;
             })}
           </section> : null;

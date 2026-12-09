@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeftRight, Bell, Building2, CalendarDays, ChevronRight, ClipboardList, Ellipsis, EllipsisVertical,
   House, LogOut, Megaphone, MessagesSquare, PanelLeftClose, PanelLeftOpen, Plus,
@@ -173,7 +173,8 @@ interface ShellProps extends AccountActions {
 function Count({ value, id, label }: { value: number; id: string; label: string }) {
   if (value <= 0) return null;
   return <>
-    <span className="ws-count" aria-hidden="true">{value > 99 ? "99+" : value}</span>
+    {/* 숫자가 바뀌면 새로 그려 배지가 한 번 튀어 오른다. */}
+    <span className="ws-count" key={value} aria-hidden="true">{value > 99 ? "99+" : value}</span>
     {/* 링크 이름은 메뉴 이름만 남기고 건수는 설명으로 읽는다. */}
     <span id={id} hidden>{label}</span>
   </>;
@@ -203,17 +204,36 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
     const main = content.current;
     if (main && !main.contains(document.activeElement)) main.focus({preventScroll:true});
   }, [title, person?.id]);
-  if (!person?.active) return null;
-  const department = workspace.departments.find((item) => item.id === person.departmentId)?.name ?? "소속 미지정";
-  const actions = { onProfile, onSwitch, onLogout };
-  const unchecked = workspace.activity.uncheckedNotificationCount;
-  const unread = workspace.activity.counts.unread;
   // 모바일에서 대화·스레드·상세·작성 화면은 하단 탭 대신 화면 안의 뒤로 가기를 쓴다.
   // 업무일지는 목록까지는 하단 탭을 두고, 일지 상세·작성·수정에서만 숨긴다.
   const journal = page === "tasks" && itemId === "journal";
   const detail = journal ? params.has("log") || params.has("new") || params.has("edit")
     : Boolean(itemId) && (page === "messenger" || page === "tasks" || page === "calendar" || page === "notices" || page === "directory")
       || (page === "notices" && params.has("compose"));
+  const viewName = (page ?? "denied") + (page === "tasks" && (itemId === "new" || itemId === "journal") ? "/" + itemId : "");
+  // 화면이 바뀌면 본문이 짧게 들어온다. 모바일에서 목록↔상세를 오갈 때는 들어가는 방향(오른쪽)과
+  // 돌아오는 방향(왼쪽)을 구분한다. PC의 업무·캘린더·메신저 상세는 옆 패널이 따로 들어오므로 본문은 그대로 둔다.
+  const lastView = useRef<{ name: string; detail: boolean; owner?: string } | null>(null);
+  useLayoutEffect(() => {
+    const main = content.current;
+    const before = lastView.current;
+    lastView.current = { name: viewName, detail, owner: person?.id };
+    if (!main || typeof main.animate !== "function") return;
+    const moved = !before || before.owner !== person?.id || before.name !== viewName;
+    const depthChanged = Boolean(before) && before!.detail !== detail;
+    const compact = window.matchMedia("(max-width: 767px)").matches;
+    const panelPage = page === "tasks" && viewName === "tasks" || page === "calendar" || page === "messenger";
+    if (!moved && !(depthChanged && (compact || !panelPage))) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const from = still ? "none" : !moved && compact ? `translateX(${detail ? 16 : -16}px)` : "translateY(8px)";
+    main.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }],
+      { duration: still ? 150 : 240, easing: "cubic-bezier(.23,1,.32,1)" });
+  }, [viewName, detail, person?.id, page]);
+  if (!person?.active) return null;
+  const department = workspace.departments.find((item) => item.id === person.departmentId)?.name ?? "소속 미지정";
+  const actions = { onProfile, onSwitch, onLogout };
+  const unchecked = workspace.activity.uncheckedNotificationCount;
+  const unread = workspace.activity.counts.unread;
   // 메신저·업무 상세·캘린더는 본문 폭이 필요해 기본으로 접는다. 직원이 직접 고른 상태가 있으면 그 선택을 따른다.
   const collapsedByRoute = page === "messenger" || page === "calendar" || (page === "tasks" && Boolean(itemId) && itemId !== "new" && itemId !== "journal");
   const collapsed = sidebarChoice ?? collapsedByRoute;
@@ -263,7 +283,7 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
           <div className="ws-header-actions">
             <a className="ws-bell" href="#notifications" aria-current={page === "notifications" ? "page" : undefined}>
               <Bell size={22} strokeWidth={1.8} aria-hidden="true" /><span className="sr-only">{`알림 센터, 미확인 ${unchecked}개`}</span>
-              {unchecked > 0 && <span className="ws-bell-count" aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
+              {unchecked > 0 && <span className="ws-bell-count" key={unchecked} aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
             </a>
             {showRequest && <a className="ws-top-action" href={requestHref}><Plus size={18} aria-hidden="true" />업무 요청</a>}
             <AccountMenu person={person} department={department} {...actions} />
