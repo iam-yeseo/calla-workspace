@@ -241,6 +241,9 @@ test('체크 항목이 남은 업무는 남은 개수를 확인해야 완료하�
   row = findTask(await loadWorkspace(), id);
   for (const itemId of [frequency, site]) await updateTaskChecklist(tech, id, { type: 'toggle', itemId, done: true });
   row = findTask(await loadWorkspace(), id);
+  // 남은 개수를 확인해 보냈는데 그 사이 모두 체크되었다면, 확인한 내용과 달라졌으므로 저장하지 않는다.
+  await assert.rejects(complete(1), /지금은 남은 항목이 없습니다/);
+  assert.deepEqual([findTask(await loadWorkspace(), id).status, findTask(await loadWorkspace(), id).updatedAt], ['검토', row.updatedAt]);
   await complete();
   // 항목이 없는 업무는 바로 완료한다.
   const plain = findTask(await loadWorkspace(), bare);

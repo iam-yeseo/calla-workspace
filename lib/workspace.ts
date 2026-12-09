@@ -358,6 +358,13 @@ function publishChange() {
   }
 }
 
+/**
+ * 이 창의 화면을 저장된 최신 내용으로 다시 읽게 한다. 저장이 거절된 뒤처럼 다른 창의 변경 알림을
+ * 놓쳤을 수 있을 때 쓴다. 저장한 것이 없으므로 다른 창에는 알리지 않는다.
+ */
+export function refreshWorkspace(): void {
+  window.dispatchEvent(new Event(CHANGE));
+}
 export function subscribeWorkspace(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === SESSION || event.key === REVISION) listener();

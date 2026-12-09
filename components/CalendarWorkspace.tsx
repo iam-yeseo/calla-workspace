@@ -101,6 +101,14 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
   const returnRef = useRef<HTMLDivElement>(null);
   const keyboardHint = useId();
   const query = params.toString();
+  // 날짜를 옮긴 직후, 주소 변경이 화면에 반영되기 전에 원래 주소로 되돌아오면 다시 그릴 계기가 없다.
+  // 주소가 먼저 그려 둔 날짜와 달라지면 그 날짜를 버리고 주소대로 다시 그린다.
+  useEffect(()=>{
+    if (!pendingHash) return;
+    const settle=()=>{ if (window.location.hash!==pendingHash) setPendingHash(""); };
+    window.addEventListener("hashchange",settle);
+    return ()=>window.removeEventListener("hashchange",settle);
+  },[pendingHash]);
   useEffect(()=>{
     if (itemId) { lastDetail.current=itemId; return; }
     const previous = lastDetail.current;

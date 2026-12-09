@@ -1,5 +1,6 @@
 // PR 검토에서 나온 지적을 다시 확인한다: 체크 항목 재시도·동시 수정, 좁은 화면의 달력과 체크리스트,
-// 일정 직접 링크의 월 이동, 목록·필터 복귀, 직원별 사이드바, 내가 보낸 메시지 표시.
+// 일정 직접 링크의 월 이동, 목록·필터 복귀, 직원별 사이드바, 내가 보낸 메시지 표시,
+// 완료·삭제 확인 도중 다른 창에서 값이 바뀌거나 변경 알림을 놓친 경우.
 import assert from 'node:assert/strict';
 import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
@@ -307,9 +308,36 @@ async function returnToLists(page) {
   await main(page).getByRole('link', { name: '일지 목록으로' }).click();
   await tabs.waitFor();
 
-  // 메신저의 ‘안 읽음’에서 대화를 열었다가 돌아오면 같은 필터의 목록이 열린다.
+  // 메신저에서 ‘안 읽음’과 함께 고른 대화 종류는 DM에서 업무 작성을 열었다가 취소하고 돌아온 목록에 남는다.
   await go(page, '#messenger?filter=unread');
   const list = main(page).getByRole('complementary', { name: '대화 목록' });
+  const chat = main(page).getByRole('region', { name: '대화', exact: true });
+  const kind = list.getByRole('combobox', { name: '대화 종류 필터' });
+  await kind.selectOption('dm');
+  await page.waitForURL(/#messenger\?filter=unread&kind=dm$/);
+  assert.equal(await list.locator('.ms-channel-link').count(), await list.locator('.ms-channel-link[href^="#messenger/dm-"]').count());
+  await list.locator('.ms-channel-link').first().click();
+  await chat.waitFor();
+  const dm = hash(page);
+  assert.match(dm, /^#messenger\/dm-/);
+  await chat.getByRole('button', { name: '메시지 메뉴' }).last().click();
+  await page.getByRole('button', { name: '업무 생성' }).click();
+  await main(page).getByRole('heading', { level: 1, name: '업무 요청 작성' }).waitFor();
+  await main(page).getByRole('link', { name: '취소하고 대화로 돌아가기' }).click();
+  await page.waitForURL(url => url.hash.startsWith(dm));
+  await main(page).getByRole('link', { name: '대화 목록으로' }).click();
+  await page.waitForURL(/#messenger\?filter=unread&kind=dm$/);
+  assert.equal(await kind.inputValue(), 'dm');
+  assert.equal(await list.getByRole('link', { name: '안 읽음' }).getAttribute('aria-current'), 'page');
+  // ‘전체’로 바꿔도 고른 종류는 그대로고, ‘모든 종류’를 고르면 주소에서도 빠진다.
+  await list.getByRole('link', { name: '전체', exact: true }).click();
+  await page.waitForURL(/#messenger\?kind=dm$/);
+  assert.equal(await kind.inputValue(), 'dm');
+  await kind.selectOption('all');
+  await page.waitForURL(/#messenger$/);
+
+  // ‘안 읽음’에서 대화를 열었다가 돌아오면 같은 필터의 목록이 열린다.
+  await go(page, '#messenger?filter=unread');
   await list.locator('.ms-channel-link').first().click();
   await main(page).getByRole('region', { name: '대화', exact: true }).waitFor();
   assert.match(hash(page), /^#messenger\/[^?]+$/);
@@ -319,7 +347,6 @@ async function returnToLists(page) {
 
   // 메시지에서 업무 작성을 열었다가 취소해도 대화를 거쳐 ‘안 읽음’ 목록으로 돌아온다.
   await list.locator('.ms-channel-link').first().click();
-  const chat = main(page).getByRole('region', { name: '대화', exact: true });
   await chat.waitFor();
   const conversation = hash(page);
   await chat.getByRole('button', { name: '메시지 메뉴' }).last().click();
@@ -508,12 +535,188 @@ async function completionAndRemovalConfirm(page) {
   await other.close();
 }
 
+// 저장은 되지만 다른 창에 변경을 알리는 신호가 한 번 빠지는 상황을 만든다.
+async function dropNextChangeSignal(page) {
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, ...rest) {
+      if (this === window.localStorage && key === 'work-os.revision') {
+        Storage.prototype.setItem = original;
+        throw new DOMException('quota', 'QuotaExceededError');
+      }
+      return original.call(this, key, ...rest);
+    };
+  });
+}
+
+async function confirmAgainstOtherWindow(page) {
+  await login(page, '한서윤');
+  const task = 'task-sales-quote';
+  await go(page, '#tasks/' + task);
+  const detail = main(page).getByRole('region', { name: '업무 상세' });
+  const checks = detail.getByRole('region', { name: '체크리스트' });
+  const form = detail.getByRole('form', { name: '업무 상태 변경' });
+  const status = form.getByRole('combobox', { name: '업무 상태' });
+  const save = form.getByRole('button', { name: '상태 저장' });
+  const done = form.getByText('업무 상태를 저장했습니다.', { exact: true });
+  const ask = form.getByRole('group', { name: '완료 확인' });
+  const confirm = ask.getByRole('button', { name: '남은 항목 두고 완료' });
+  const focusOn = label => page.waitForFunction(text => document.activeElement?.textContent === text, label);
+  const idle = () => page.waitForFunction(() => !document.querySelector('.tk-check input:disabled'));
+  const unchanged = async (read, expected, label) => {
+    await page.waitForTimeout(400);
+    assert.deepEqual(await read(), expected, label);
+  };
+
+  for (const text of ['수량 확인', '주파수 설정', '현장 테스트']) {
+    await checks.getByRole('textbox', { name: '추가할 체크 항목' }).fill(text);
+    await checks.getByRole('button', { name: '추가', exact: true }).click();
+    await checks.getByRole('checkbox', { name: text, exact: true }).waitFor();
+    await checks.getByRole('status').filter({ hasText: '체크 항목을 추가했습니다.' }).waitFor({ state: 'attached' });
+  }
+  await checks.getByRole('checkbox', { name: '수량 확인', exact: true }).check();
+  await detail.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
+  await idle();
+
+  // 두 번째 창은 앞으로 가져오지 않는다. 첫 창이 키보드 초점을 쥔 채 다른 창의 저장만 반영되는 상황이다.
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(10000);
+  await go(other, '#tasks/' + task);
+  const otherChecks = other.getByRole('main').getByRole('region', { name: '체크리스트' });
+  await otherChecks.getByRole('checkbox', { name: '수량 확인', exact: true }).waitFor();
+  const otherIdle = () => other.waitForFunction(() => !document.querySelector('.tk-check input:disabled'));
+  const toggleElsewhere = async (name, checked, progress) => {
+    await otherChecks.getByRole('checkbox', { name, exact: true }).setChecked(checked);
+    await assert.doesNotReject(async () => {
+      for (let attempt = 0; attempt < 50 && (await savedTask(other, task))[1] !== progress; attempt += 1) await other.waitForTimeout(100);
+      assert.equal((await savedTask(other, task))[1], progress);
+    });
+    await otherIdle();
+  };
+  const renameElsewhere = async (from, to) => {
+    await otherChecks.getByRole('button', { name: `‘${from}’ 수정` }).click();
+    await otherChecks.getByRole('textbox', { name: '체크 항목 내용' }).fill(to);
+    await otherChecks.getByRole('button', { name: '저장', exact: true }).click();
+    await otherChecks.getByRole('checkbox', { name: to, exact: true }).waitFor();
+    await assert.doesNotReject(async () => {
+      for (let attempt = 0; attempt < 50 && !(await savedChecklist(other, task)).includes(to); attempt += 1) await other.waitForTimeout(100);
+      assert.ok((await savedChecklist(other, task)).includes(to));
+    });
+    await otherIdle();
+  };
+
+  // 1. 확인 버튼에서 Space를 누르고 있는 동안 남은 개수가 바뀌면, 키를 떼도 저장하지 않고 새 값으로 다시 확인받는다.
+  await status.selectOption('완료');
+  await save.click();
+  await ask.getByText('체크하지 않은 항목이 3개 중 2개 남아 있습니다.', { exact: false }).waitFor();
+  await focusOn('남은 항목 두고 완료');
+  await page.keyboard.down('Space');
+  await toggleElsewhere('수량 확인', false, 0);
+  await ask.getByText('체크하지 않은 항목이 3개 중 3개 남아 있습니다.', { exact: false }).waitFor();
+  await page.keyboard.up('Space');
+  await unchanged(() => savedTask(page, task), ['진행 중', 0], '누르던 확인은 새 개수를 승인하지 않는다');
+  await ask.getByText('확인하는 동안 체크 항목이 바뀌었습니다. 남은 개수와 진행률을 다시 확인해 주세요.', { exact: false }).waitFor();
+  await ask.getByText('진행률은 0%로 남습니다.', { exact: false }).waitFor();
+  // 마우스로 누르고 있던 경우도 같다.
+  await confirm.hover();
+  await page.mouse.down();
+  await toggleElsewhere('주파수 설정', true, 33);
+  await ask.getByText('체크하지 않은 항목이 3개 중 2개 남아 있습니다.', { exact: false }).waitFor();
+  await page.mouse.up();
+  await unchanged(() => savedTask(page, task), ['진행 중', 33], '누르던 클릭은 새 개수를 승인하지 않는다');
+  // 새 개수를 본 뒤 다시 누르면 완료한다.
+  await confirm.focus();
+  await page.keyboard.press('Space');
+  await done.waitFor();
+  assert.deepEqual(await savedTask(page, task), ['완료', 33]);
+  await status.selectOption('진행 중');
+  await save.click();
+  await done.waitFor();
+
+  // 2. ‘최신 내용 확인하고 삭제’를 누르고 있는 동안 문구가 또 바뀌면, 새 문구를 보여 주고 다시 확인받는다.
+  const notice = checks.getByRole('status').filter({ hasText: '이 항목을 삭제할까요?' });
+  await renameElsewhere('현장 테스트', '현장 수신 테스트');
+  await checks.getByRole('button', { name: '‘현장 수신 테스트’ 삭제' }).click();
+  await notice.getByText('다른 창에서 이 항목이 ‘현장 수신 테스트’(으)로 수정되었습니다.', { exact: false }).waitFor();
+  await focusOn('최신 내용 확인하고 삭제');
+  await page.keyboard.down('Space');
+  await renameElsewhere('현장 수신 테스트', '현장 송수신 테스트');
+  await notice.getByText('확인하는 동안 다른 창에서 이 항목이 다시 ‘현장 송수신 테스트’(으)로 수정되었습니다.', { exact: false }).waitFor();
+  await page.keyboard.up('Space');
+  await unchanged(() => savedChecklist(page, task), ['수량 확인', '주파수 설정', '현장 송수신 테스트'], '누르던 확인은 새 문구의 삭제를 승인하지 않는다');
+  await notice.getByRole('button', { name: '최신 내용 확인하고 삭제' }).click();
+  await saved(page, task, ['수량 확인', '주파수 설정']);
+  await idle();
+
+  // 3. 다른 창의 변경 알림을 놓쳐도, 거절된 저장 뒤에는 다시 읽은 체크리스트와 진행률로 확인받는다.
+  // 지금은 2개 중 1개 완료(주파수 설정)다. 알림 없이 체크를 풀어 남은 항목을 1개에서 2개로 만든다.
+  await detail.getByText('2개 중 1개 완료 · 50%', { exact: true }).waitFor();
+  await dropNextChangeSignal(other);
+  await toggleElsewhere('주파수 설정', false, 0);
+  await page.waitForTimeout(300);
+  await detail.getByText('2개 중 1개 완료 · 50%', { exact: true }).waitFor();
+  await status.selectOption('완료');
+  await save.click();
+  await ask.getByText('체크하지 않은 항목이 2개 중 1개 남아 있습니다.', { exact: false }).waitFor();
+  await confirm.click();
+  await form.getByRole('alert').filter({ hasText: '다른 창에서 수정되었습니다.' }).waitFor();
+  await detail.getByText('2개 중 0개 완료 · 0%', { exact: true }).waitFor();
+  assert.deepEqual(await savedTask(page, task), ['진행 중', 0]);
+  await save.click();
+  await ask.getByText('체크하지 않은 항목이 2개 중 2개 남아 있습니다.', { exact: false }).waitFor();
+  await ask.getByText('진행률은 0%로 남습니다.', { exact: false }).waitFor();
+  await confirm.click();
+  await done.waitFor();
+  assert.deepEqual(await savedTask(page, task), ['완료', 0]);
+  await status.selectOption('진행 중');
+  await save.click();
+  await done.waitFor();
+
+  // 남은 항목이 1개에서 0개가 된 경우: ‘1개 남음’을 확인한 채 ‘완료 · 100%’가 저장되지 않는다.
+  await checks.getByRole('checkbox', { name: '수량 확인', exact: true }).check();
+  await detail.getByText('2개 중 1개 완료 · 50%', { exact: true }).waitFor();
+  await idle();
+  await otherChecks.getByRole('checkbox', { name: '수량 확인', exact: true, checked: true }).waitFor();
+  await dropNextChangeSignal(other);
+  await toggleElsewhere('주파수 설정', true, 100);
+  await page.waitForTimeout(300);
+  await detail.getByText('2개 중 1개 완료 · 50%', { exact: true }).waitFor();
+  await status.selectOption('완료');
+  await save.click();
+  await ask.getByText('체크하지 않은 항목이 2개 중 1개 남아 있습니다.', { exact: false }).waitFor();
+  await confirm.click();
+  await form.getByRole('alert').filter({ hasText: '다른 창에서 수정되었습니다.' }).waitFor();
+  await detail.getByText('2개 중 2개 완료 · 100%', { exact: true }).waitFor();
+  assert.deepEqual(await savedTask(page, task), ['진행 중', 100]);
+  // 다시 읽은 화면에는 남은 항목이 없으므로 묻지 않고 완료한다.
+  await save.click();
+  await done.waitFor();
+  assert.equal(await ask.count(), 0);
+  assert.deepEqual(await savedTask(page, task), ['완료', 100]);
+
+  // 알림 없이 문구가 바뀐 항목의 삭제는 거절되고, ‘다시 시도’는 최신 문구를 보여 준 뒤 확인받는다.
+  await dropNextChangeSignal(other);
+  await renameElsewhere('수량 확인', '케이블 수량');
+  await page.waitForTimeout(300);
+  await checks.getByRole('button', { name: '‘수량 확인’ 삭제' }).click();
+  const failed = checks.getByRole('alert').filter({ hasText: '다른 창에서 이 항목이 수정되었습니다.' });
+  await failed.waitFor();
+  await failed.getByRole('button', { name: '다시 시도' }).click();
+  await notice.getByText('다른 창에서 이 항목이 ‘케이블 수량’(으)로 수정되었습니다.', { exact: false }).waitFor();
+  await checks.getByRole('checkbox', { name: '케이블 수량', exact: true }).waitFor();
+  assert.deepEqual(await savedChecklist(page, task), ['케이블 수량', '주파수 설정']);
+  await notice.getByRole('button', { name: '최신 내용 확인하고 삭제' }).click();
+  await saved(page, task, ['주파수 설정']);
+  await other.close();
+}
+
 const scenarios = [
   ['체크 항목 재시도는 고친 글로 한 건만 저장, 두 창 동시 수정은 덮어쓰기 전에 확인', desktop, checklistRetryAndConflict],
   ['768px 캘린더: 사이드바를 펼쳐도 달력 조작 가능, 지난달 일정 링크의 월 이동 기준', tablet, calendarOnTablet],
   ['320px: 달력 날짜 칸 44px, 체크 항목 수정 폼이 화면 안에 표시', narrow, narrowPhone],
-  ['모바일 복귀: 업무일지 목록의 하단 탭, 메신저 ‘안 읽음’ 필터 유지', phone, returnToLists],
+  ['모바일 복귀: 업무일지 목록의 하단 탭, 메신저 ‘안 읽음’·대화 종류 필터 유지', phone, returnToLists],
   ['업무 요청 취소 시 탭·필터·상세 복귀, 내가 보낸 DM 표시, 직원별 사이드바 선택', desktop, requestCancelSidebarAndOwnMessage],
   ['320px: 남은 체크 항목이 있는 완료는 개수 확인 후 저장, 다른 창에서 문구가 바뀐 항목은 확인 후 삭제', narrow, completionAndRemovalConfirm],
+  ['두 창: 누르던 확인은 바뀐 값을 승인하지 않음, 변경 알림을 놓쳐도 다시 읽은 값으로 확인', desktop, confirmAgainstOtherWindow],
 ];
 await runBrowserScenarios(import.meta.url, scenarios);

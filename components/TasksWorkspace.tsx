@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowLeft, ArrowUpRight, BookOpenText, Check, CheckCheck, ChevronRight, Circle, CircleCheck,
   FilterX, MessageSquare, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X,
@@ -11,7 +11,7 @@ import {
   CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX, TASK_PRIORITIES as priorities, TASK_STATUSES as statuses,
   checklistProgress, type ChecklistChange, type ChecklistItem,
 } from "../lib/task-types";
-import { loadWorkspace, updateTaskChecklist, updateTaskStatus, type WorkspaceSnapshot } from "../lib/workspace";
+import { loadWorkspace, refreshWorkspace, updateTaskChecklist, updateTaskStatus, type WorkspaceSnapshot } from "../lib/workspace";
 import { Unavailable } from "./ActivityWorkspace";
 import { TaskPriorityLabel, TaskProgress, TaskStatusLabel, dueLabel, overdueDays } from "./TaskLabels";
 import "./tasks-workspace.css";
@@ -104,7 +104,8 @@ function ChecklistEditor({ task, actorId, onChange }: {
   const [announce, setAnnounce] = useState("");
   // 이 창에서 직원이 확인한 항목별 문구. 다른 창에서 문구가 바뀐 항목은 삭제하기 전에 최신 문구를 한 번 보여 준다.
   const [known, setKnown] = useState<Record<string, string>>(() => Object.fromEntries(task.checklist.map(item => [item.id, item.text])));
-  const [removing, setRemoving] = useState<string | null>(null);
+  // 삭제 확인을 연 항목과 그때 보여 준 문구. seen은 그때 이 창이 조회해 둔 문구로, 조회 결과가 달라지면 안내를 최신 문구로 바꾼다.
+  const [removing, setRemoving] = useState<{ id: string; text: string; seen: string; again: boolean } | null>(null);
   const fresh = task.checklist.filter(item => !(item.id in known));
   if (fresh.length) setKnown({ ...known, ...Object.fromEntries(fresh.map(item => [item.id, item.text])) });
   const acknowledge = (item: Pick<ChecklistItem, "id" | "text">) => setKnown(now => ({ ...now, [item.id]: item.text }));
@@ -118,6 +119,13 @@ function ChecklistEditor({ task, actorId, onChange }: {
   const items = overlay ? applyChange(task.checklist, overlay) : task.checklist;
   const itemsKey = JSON.stringify(items);
   useEffect(() => { onChange(overlay ? JSON.parse(itemsKey) as ChecklistItem[] : null); }, [overlay, itemsKey, onChange]);
+  // 확인을 띄운 사이 문구가 또 바뀌면 새 문구를 보여 주고 다시 확인받는다. 다른 창에서 지워졌다면 확인을 닫는다.
+  const removingItem = removing ? items.find(item => item.id === removing.id) : undefined;
+  if (removing && !removingItem) setRemoving(null);
+  else if (removing && removingItem && removingItem.text !== removing.seen) {
+    setRemoving({ id: removing.id, text: removingItem.text, seen: removingItem.text, again: removing.again || removingItem.text !== removing.text });
+  }
+  const removeGuard = usePressGuard(removing ? removing.id + "\n" + removing.text : "");
 
   async function run(change: ChecklistChange): Promise<boolean> {
     if (busy.current) return false;
@@ -134,6 +142,8 @@ function ChecklistEditor({ task, actorId, onChange }: {
       if (mounted.current) {
         setPending(null); setFailed(change);
         setError(cause instanceof Error ? cause.message : "체크리스트를 저장하지 못했습니다. 다시 시도해 주세요.");
+        // 다른 창의 변경 알림을 놓쳐 거절되었을 수 있으므로 저장된 최신 내용을 다시 읽는다.
+        refreshWorkspace();
       }
       return false;
     } finally {
@@ -165,25 +175,46 @@ function ChecklistEditor({ task, actorId, onChange }: {
     }
   }
   /** 다른 창에서 문구가 바뀐 항목은 바로 지우지 않고 최신 문구를 보여 준 뒤 확인받는다. */
+  function askRemove(id: string, text: string, seen: string) {
+    setRemoving({ id, text, seen, again: false }); setError(""); setFailed(null);
+  }
   function requestRemove(item: ChecklistItem) {
-    if (item.id in known && known[item.id] !== item.text) { setRemoving(item.id); setError(""); setFailed(null); return; }
+    if (item.id in known && known[item.id] !== item.text) { askRemove(item.id, item.text, item.text); return; }
     void run({ type: "remove", itemId: item.id, expectedText: item.text });
   }
-  function closeRemove(item: ChecklistItem, remove: boolean) {
-    setRemoving(null); acknowledge(item);
-    if (remove) void run({ type: "remove", itemId: item.id, expectedText: item.text });
-    else requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-remove="${CSS.escape(item.id)}"]`)?.focus());
+  /** 삭제는 확인에 보여 준 그 문구로만 보낸다. 그 사이 또 바뀌었다면 저장 단계에서 거절된다. */
+  function closeRemove(remove: boolean) {
+    if (!removing) return;
+    const { id, text } = removing;
+    setRemoving(null); acknowledge({ id, text });
+    if (remove) void run({ type: "remove", itemId: id, expectedText: text });
+    else requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-remove="${CSS.escape(id)}"]`)?.focus());
+  }
+  /**
+   * 거절된 삭제를 다시 시도할 때는 화면에 남아 있는 문구가 아니라 저장된 최신 문구를 읽는다.
+   * 변경 알림을 놓친 창에서도 바뀐 문구를 보여 주고 삭제 여부를 확인받는다.
+   */
+  async function retryRemove(itemId: string) {
+    const shown = items.find(row => row.id === itemId);
+    let latest: Pick<ChecklistItem, "id" | "text"> | undefined = shown;
+    try {
+      const fresh = await loadWorkspace();
+      const saved = fresh.current?.id === actorId ? fresh.activity.tasks.find(row => row.id === task.id) : undefined;
+      latest = saved?.checklist.find(row => row.id === itemId);
+    } catch { /* 읽지 못하면 화면의 문구로 보낸다. 저장 단계에서 한 번 더 확인한다. */ }
+    if (!mounted.current) return;
+    refreshWorkspace();
+    // 그 사이 다른 창에서 지워졌다면 더 할 일이 없다.
+    if (!latest) { setFailed(null); setError(""); return; }
+    if (itemId in known && known[itemId] !== latest.text) askRemove(itemId, latest.text, shown?.text ?? latest.text);
+    else void run({ type: "remove", itemId, expectedText: latest.text });
   }
   /** 다시 시도는 실패한 뒤 고친 글을 버리지 않도록 지금 입력란에 있는 내용으로 보낸다. */
   function retry() {
     if (!failed) return;
     if (failed.type === "add") void add();
     else if (failed.type === "edit" && editing?.id === failed.itemId) void saveEdit();
-    else if (failed.type === "remove") {
-      // 삭제는 지금 보이는 문구로 다시 확인한다. 그 사이 다른 창에서 지워졌다면 더 할 일이 없다.
-      const item = items.find(row => row.id === failed.itemId);
-      if (item) requestRemove(item); else { setFailed(null); setError(""); }
-    }
+    else if (failed.type === "remove") void retryRemove(failed.itemId);
     else void run(failed);
   }
   const waiting = Boolean(pending?.saving);
@@ -202,7 +233,7 @@ function ChecklistEditor({ task, actorId, onChange }: {
             <p>다른 창에서 이 항목이 ‘{savedItem?.text}’(으)로 수정되었습니다.</p>
             <button type="button" onClick={() => { setEditing({ ...editing, base: savedItem?.text ?? editing.base }); if (savedItem) acknowledge(savedItem); setError(""); setFailed(null); }}>최신 내용 확인하고 계속 수정</button>
           </div>}</li>
-        : <li key={item.id} data-done={item.done} className={removing === item.id ? "tk-check-confirming" : undefined}>
+        : <li key={item.id} data-done={item.done} className={removing?.id === item.id ? "tk-check-confirming" : undefined}>
             <label className="tk-check">
               <input type="checkbox" checked={item.done} disabled={waiting}
                 onChange={event => { void run({ type: "toggle", itemId: item.id, done: event.target.checked }); }} />
@@ -213,11 +244,12 @@ function ChecklistEditor({ task, actorId, onChange }: {
               onClick={() => { setEditing({ id: item.id, text: item.text, base: item.text }); acknowledge(item); setRemoving(null); setError(""); setFailed(null); }}><Pencil size={18} aria-hidden="true" /></button>
             <button type="button" className="tk-check-icon" aria-label={`‘${item.text}’ 삭제`} title="삭제" disabled={waiting}
               data-remove={item.id} onClick={() => requestRemove(item)}><Trash2 size={18} aria-hidden="true" /></button>
-            {removing === item.id && <div className="tk-conflict" role="status">
-              <p>다른 창에서 이 항목이 ‘{item.text}’(으)로 수정되었습니다. 이 항목을 삭제할까요?</p>
+            {removing?.id === item.id && <div className="tk-conflict" role="status">
+              <p>{removing.again ? "확인하는 동안 다른 창에서 이 항목이 다시" : "다른 창에서 이 항목이"} ‘{removing.text}’(으)로 수정되었습니다. 이 항목을 삭제할까요?</p>
               <div className="tk-conflict-actions">
-                <button type="button" autoFocus disabled={waiting} onClick={() => closeRemove(item, true)}>최신 내용 확인하고 삭제</button>
-                <button type="button" onClick={() => closeRemove(item, false)}>삭제 취소</button>
+                <button type="button" autoFocus disabled={waiting} onPointerDown={removeGuard.onPointerDown} onKeyDown={removeGuard.onKeyDown} onBlur={removeGuard.onBlur}
+                  onClick={() => { if (removeGuard.accept()) closeRemove(true); }}>최신 내용 확인하고 삭제</button>
+                <button type="button" onClick={() => closeRemove(false)}>삭제 취소</button>
               </div>
             </div>}
           </li>)}
@@ -238,7 +270,26 @@ function ChecklistEditor({ task, actorId, onChange }: {
   </div>;
 }
 
-type StatusSnapshot = Pick<VisibleTask,"status"|"updatedAt">;
+/**
+ * 확인 버튼을 누르기 시작한 뒤 안내 내용이 바뀌면 그 누름은 이전 내용을 보고 한 것이므로 받지 않는다.
+ * Space를 누른 채 다른 창의 변경이 반영된 경우가 여기에 걸린다. 길게 누른 Enter가 확인까지 이어지지도 않게 한다.
+ */
+function usePressGuard(shown: string) {
+  const pressed = useRef<string | null>(null);
+  return {
+    onPointerDown: () => { pressed.current = shown; },
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== " " && event.key !== "Enter") return;
+      if (event.repeat) { if (event.key === "Enter") event.preventDefault(); return; }
+      pressed.current = shown;
+    },
+    onBlur: () => { pressed.current = null; },
+    /** 누르기 시작할 때 보던 내용이 지금 보이는 내용과 같을 때만 true다. 누름 없이 실행된 경우(보조 기술)는 지금 내용을 본 것으로 본다. */
+    accept: () => { const from = pressed.current; pressed.current = null; return from === null || from === shown; },
+  };
+}
+
+type StatusSnapshot = Pick<VisibleTask,"status"|"updatedAt"|"checklist"|"progress">;
 
 /** 업무 상태는 체크리스트 진행률과 따로 담당자가 바꾼다. */
 function StatusEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
@@ -248,7 +299,8 @@ function StatusEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [lostAccess, setLostAccess] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  // 완료 확인을 열 때 보여 준 남은 개수·진행률. 확인하는 동안 값이 바뀌었는지 알린다.
+  const [confirming, setConfirming] = useState<string | null>(null);
   const submit = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLSelectElement>(null);
   const inFlight = useRef(false);
@@ -263,16 +315,20 @@ function StatusEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
   const conflict = Boolean(draft && draft.base !== latest.status);
   const modified = status !== latest.status;
   // 체크하지 않은 항목을 두고 완료할 때는 남은 개수를 보여 주고 한 번 확인받는다. 항목이 없는 업무는 바로 완료한다.
-  const total = task.checklist.length;
-  const remaining = task.checklist.filter(item => !item.done).length;
+  // 저장이 거절된 뒤 다시 읽은 값이 있으면 체크리스트와 진행률도 그 값으로 센다.
+  const total = latest.checklist.length;
+  const remaining = latest.checklist.filter(item => !item.done).length;
+  const progress = latest.progress;
+  const counted = `${total}/${remaining}/${progress}`;
   const needsConfirm = status === "완료" && latest.status !== "완료" && remaining > 0;
-  const asking = confirming && needsConfirm && !conflict;
+  const asking = confirming !== null && needsConfirm && !conflict;
+  const confirmGuard = usePressGuard(counted);
 
   async function save(event:FormEvent | null, confirmed = false) {
     event?.preventDefault();
     if (inFlight.current || !draft || conflict || lostAccess) return;
-    if (needsConfirm && !confirmed) { setConfirming(true); setError(""); setSaved(""); return; }
-    inFlight.current = true; setBusy(true); setError(""); setSaved(""); setConfirming(false);
+    if (needsConfirm && !confirmed) { setConfirming(counted); setError(""); setSaved(""); return; }
+    inFlight.current = true; setBusy(true); setError(""); setSaved(""); setConfirming(null);
     try {
       await updateTaskStatus(actorId,task.id,{status,expectedUpdatedAt:latest.updatedAt,...(needsConfirm ? {confirmedRemaining:remaining} : {})});
       if (mounted.current) {
@@ -287,8 +343,10 @@ function StatusEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
         const fresh = await loadWorkspace();
         if (!mounted.current) return;
         const current = fresh.current?.id === actorId && fresh.activity.tasks.find(row => row.id === task.id);
-        if (current && current.assigneeId === actorId) setRecovered({status:current.status,updatedAt:current.updatedAt});
+        // 상태뿐 아니라 체크리스트와 진행률도 다시 읽은 값으로 맞춘다. 변경 알림을 놓친 창이 이전 개수로 다시 확인받지 않게 한다.
+        if (current && current.assigneeId === actorId) setRecovered({status:current.status,updatedAt:current.updatedAt,checklist:current.checklist,progress:current.progress});
         else setLostAccess(true);
+        refreshWorkspace();
       } catch { /* 다음 저장 시 현재 계정과 버전을 다시 확인한다. */ }
     } finally {
       inFlight.current = false;
@@ -301,17 +359,18 @@ function StatusEditor({task, actorId}: {task:VisibleTask; actorId:string}) {
     <p className="tk-note">업무 상태는 체크리스트 진행률과 따로 관리합니다.</p>
     <div className="tk-status-fields">
       <label>업무 상태<select ref={field} value={status} disabled={busy} onChange={event=>{
-        setDraft({status:event.target.value as TaskStatus,base:draft?.base ?? latest.status}); setError(""); setSaved(""); setConfirming(false);
+        setDraft({status:event.target.value as TaskStatus,base:draft?.base ?? latest.status}); setError(""); setSaved(""); setConfirming(null);
       }}>
         {statuses.map(value=><option key={value}>{value}</option>)}
       </select></label>
       <button ref={submit} className="tk-save" type="submit" disabled={busy || conflict || !modified || asking}>{busy ? "저장 중…" : "상태 저장"}</button>
     </div>
     {asking && <div className="tk-conflict" role="group" aria-label="완료 확인">
-      <p id="tk-complete-confirm">체크하지 않은 항목이 {total}개 중 {remaining}개 남아 있습니다. 남은 항목을 그대로 두고 업무를 완료할까요? 완료해도 진행률은 {task.progress}%로 남습니다.</p>
+      <p id="tk-complete-confirm" role="status">{confirming !== counted && "확인하는 동안 체크 항목이 바뀌었습니다. 남은 개수와 진행률을 다시 확인해 주세요. "}체크하지 않은 항목이 {total}개 중 {remaining}개 남아 있습니다. 남은 항목을 그대로 두고 업무를 완료할까요? 완료해도 진행률은 {progress}%로 남습니다.</p>
       <div className="tk-conflict-actions">
-        <button type="button" autoFocus aria-describedby="tk-complete-confirm" onClick={()=>{void save(null,true);}}>남은 항목 두고 완료</button>
-        <button type="button" onClick={()=>{setConfirming(false); requestAnimationFrame(()=>submit.current?.focus());}}>취소</button>
+        <button type="button" autoFocus aria-describedby="tk-complete-confirm" onPointerDown={confirmGuard.onPointerDown} onKeyDown={confirmGuard.onKeyDown} onBlur={confirmGuard.onBlur}
+          onClick={()=>{ if (confirmGuard.accept()) void save(null,true); }}>남은 항목 두고 완료</button>
+        <button type="button" onClick={()=>{setConfirming(null); requestAnimationFrame(()=>submit.current?.focus());}}>취소</button>
       </div>
     </div>}
     {error && <p role="alert" className="tk-error">{error}</p>}

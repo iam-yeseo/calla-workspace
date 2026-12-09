@@ -81,6 +81,7 @@ const assigneeOnly = "현재 계정이 담당한 업무만 수정할 수 있습�
 /**
  * 업무 상태는 체크리스트 진행률과 따로 담당자가 바꾼다. 상태를 바꿔도 진행률은 그대로다.
  * 체크하지 않은 항목이 있는 업무를 ‘완료’로 바꿀 때는 담당자가 남은 항목 수를 확인한 경우에만 저장한다.
+ * 남은 항목이 없고 확인한 개수도 보내지 않은 업무는 바로 완료한다.
  */
 export function changeTaskStatus(context: MessengerContext, taskId: string, input: TaskStatusInput): void {
   const task = context.activity.tasks.find(candidate => candidate.id === taskId);
@@ -88,8 +89,13 @@ export function changeTaskStatus(context: MessengerContext, taskId: string, inpu
   if (!TASK_STATUSES.includes(input.status)) throw new Error("업무 상태를 선택해 주세요.");
   const updatedAt = nextRevision(task.updatedAt, input.expectedUpdatedAt);
   const remaining = (task.checklist ?? []).filter(item => !item.done).length;
-  if (input.status === "완료" && task.status !== "완료" && remaining > 0 && input.confirmedRemaining !== remaining) {
-    throw new Error(`체크하지 않은 항목이 ${remaining}개 남아 있습니다. 남은 항목을 확인한 후 완료해 주세요.`);
+  // 확인한 개수를 함께 보냈다면 그 사이 모두 체크되어 0개가 된 경우까지 실제 값과 맞아야 한다.
+  // 확인한 화면(예: 1개 남음 · 0%)과 다른 내용(완료 · 100%)이 저장되지 않게 한다.
+  const confirmed = input.confirmedRemaining;
+  if (input.status === "완료" && task.status !== "완료" && (remaining > 0 || confirmed !== undefined) && confirmed !== remaining) {
+    throw new Error(remaining > 0
+      ? `체크하지 않은 항목이 ${remaining}개 남아 있습니다. 남은 항목을 확인한 후 완료해 주세요.`
+      : "확인하신 뒤 체크 항목이 바뀌어 지금은 남은 항목이 없습니다. 최신 내용을 확인한 후 다시 저장해 주세요.");
   }
   task.updatedAt = updatedAt;
   task.status = input.status;

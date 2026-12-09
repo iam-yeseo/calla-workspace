@@ -37,6 +37,21 @@ function rememberedList(employeeId: string | undefined) {
   } catch { return "#messenger"; }
 }
 
+// 대화 종류 필터도 목록 주소에 담아, 대화나 업무 작성을 다녀와도 고른 종류가 남게 한다.
+const listKinds = ["dm", "group", "department"];
+function listQueryOf(href: string) { return new URLSearchParams(href.split("?")[1] ?? ""); }
+function listKind(href: string) {
+  const kind = listQueryOf(href).get("kind");
+  return kind && listKinds.includes(kind) ? kind : "all";
+}
+function listAddress(options: { unread?: boolean; kind: string; base?: string }) {
+  const query = options.base ? listQueryOf(options.base) : new URLSearchParams();
+  if (options.unread !== undefined) { if (options.unread) query.set("filter", "unread"); else query.delete("filter"); }
+  if (options.kind === "all") query.delete("kind"); else query.set("kind", options.kind);
+  const text = query.toString();
+  return "#messenger" + (text ? "?" + text : "");
+}
+
 function conversationHref(id: string, options: Record<string, string> = {}) {
   const query = new URLSearchParams(options).toString();
   return "#messenger/" + encodeURIComponent(id) + (query ? "?" + query : "");
@@ -344,8 +359,7 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
   const [creating,setCreating] = useState(false);
   const [search,setSearch] = useState("");
   const searchPosition = useRef(0);
-  const [kind,setKind] = useState("all");
-  // 대화에서 목록으로 돌아갈 때 보고 있던 ‘안 읽음’·직원 필터를 그대로 연다.
+  // 대화에서 목록으로 돌아갈 때 보고 있던 ‘안 읽음’·대화 종류·직원 필터를 그대로 연다.
   const ownerId = workspace.current?.id;
   const [listHref,setListHref] = useState(() => rememberedList(ownerId));
   const listQuery = params.toString();
@@ -355,6 +369,17 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
     if (!openList || !ownerId) return;
     try { window.sessionStorage.setItem(listKey(ownerId), openList); } catch { /* 저장하지 못하면 이번 화면에서만 기억한다. */ }
   }, [openList, ownerId]);
+  // PC에서는 대화를 연 채로도 목록이 보이므로, 그때는 기억해 둔 목록 주소의 대화 종류를 쓴다.
+  const kind = listKind(openList ?? listHref);
+  function chooseKind(value: string) {
+    // 필터 링크를 누른 직후처럼 주소는 바뀌었지만 아직 다시 그리기 전일 수 있으므로 지금 주소를 기준으로 한다.
+    const now = window.location.hash;
+    const onList = /^#messenger(\?|$)/.test(now) && !listQueryOf(now).has("search");
+    const next = listAddress({ kind: value, base: onList ? now : listHref });
+    if (onList) { window.location.replace(next); return; }
+    setListHref(next);
+    try { if (ownerId) window.sessionStorage.setItem(listKey(ownerId), next); } catch { /* 저장하지 못하면 이번 화면에서만 기억한다. */ }
+  }
   const current = workspace.current;
   const {messages,conversations} = workspace.activity;
   const searchMode = !itemId && params.has("search");
@@ -447,9 +472,9 @@ export function MessengerWorkspace({workspace,itemId,params}: {workspace:Workspa
       <div className="ms-list-tools">
         <a className="ms-search-link" href="#messenger?search=1" aria-label="메시지 검색"><Search size={16}/>메시지 검색</a>
         {!employee && <div className="ms-list-filters">
-          <a href="#messenger" aria-current={!unreadOnly ? "page" : undefined}>전체</a>
-          <a href="#messenger?filter=unread" aria-current={unreadOnly ? "page" : undefined}>안 읽음</a>
-          <select aria-label="대화 종류 필터" value={kind} onChange={event=>setKind(event.target.value)}>
+          <a href={listAddress({unread:false,kind})} aria-current={!unreadOnly ? "page" : undefined}>전체</a>
+          <a href={listAddress({unread:true,kind})} aria-current={unreadOnly ? "page" : undefined}>안 읽음</a>
+          <select aria-label="대화 종류 필터" value={kind} onChange={event=>chooseKind(event.target.value)}>
             <option value="all">모든 종류</option><option value="dm">개인 메시지</option><option value="group">그룹 채팅</option><option value="department">부서 채널</option>
           </select>
         </div>}

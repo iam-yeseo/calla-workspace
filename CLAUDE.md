@@ -53,4 +53,4 @@ Linear의 목록 정렬과 정보 밀도, Slack의 대화 구조, Notion의 간�
 
 - PC와 모바일에서 같은 계정·업무를 열어 비교한다. 1440px에서는 정보 간 우선순위를, 390px와 320px에서는 긴 업무명·빈 목록·키보드를 열었을 때의 조작 공간을 살핀다. 모바일 터치 영역의 목표는 44×44px다.
 - 키보드만으로 대화상자를 열고 닫은 뒤 원래 버튼으로 돌아갈 수 있어야 한다. 한글 조합 중 Enter, Shift+Enter 줄바꿈, 첨부 후 전송, 저장 실패 후 초안과 재시도도 디자인 변경의 영향을 받는다.
-- 코드 변경 후 `npm run typecheck`, `npm test`, `npm run build`를 실행한다. 빌드한 앱을 `npm start`로 띄운 상태에서 다른 터미널의 `npm run test:browser`로 시연 동작을 확인한다. 현재 기준선은 데이터 검사 46개, Chromium 시나리오 39개이며 실기기·화면 판독기 검증은 남아 있다. [검사 실행 안내](README.md#검증-명령) · [검증 환경과 한계](docs/phase-6-acceptance.md)
+- 코드 변경 후 `npm run typecheck`, `npm test`, `npm run build`를 실행한다. 빌드한 앱을 `npm start`로 띄운 상태에서 다른 터미널의 `npm run test:browser`로 시연 동작을 확인한다. 현재 기준선은 데이터 검사 46개, Chromium 시나리오 40개이며 실기기·화면 판독기 검증은 남아 있다. [검사 실행 안내](README.md#검증-명령) · [검증 환경과 한계](docs/phase-6-acceptance.md)
