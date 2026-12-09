@@ -1,11 +1,11 @@
 .ms-workspace {
-  --ms-panel: #fafbfd;
+  --ms-panel: #fff;
   --ms-fill: color-mix(in srgb, var(--primary) 8%, white);
   display: grid;
   grid-template-columns: clamp(238px, 21vw, 280px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  height: calc(100vh - 57px);
-  height: calc(100dvh - 57px);
+  height: calc(100vh - var(--header-height));
+  height: calc(100dvh - var(--header-height));
   min-width: 0;
   background: var(--background);
 }
@@ -140,8 +140,13 @@
 @media (max-width: 767px) {
   .ms-workspace, .ms-workspace[data-screen="thread"] {
     grid-template-columns: minmax(0, 1fr);
-    height: calc(100vh - 122px - env(safe-area-inset-bottom));
-    height: calc(min(100dvh, var(--ms-visible-height, 100dvh)) - 122px - env(safe-area-inset-bottom));
+    height: calc(100vh - 120px - env(safe-area-inset-bottom));
+    height: calc(min(100dvh, var(--ms-visible-height, 100dvh)) - 120px - env(safe-area-inset-bottom));
+  }
+  /* 대화·스레드에서는 상단바와 하단 탭이 사라지므로 화면 전체를 쓴다. */
+  .ws-shell[data-depth="detail"] .ms-workspace, .ws-shell[data-depth="detail"] .ms-workspace[data-screen="thread"] {
+    height: calc(100vh - env(safe-area-inset-bottom));
+    height: calc(min(100dvh, var(--ms-visible-height, 100dvh)) - env(safe-area-inset-bottom));
   }
   .ms-sidebar { border-right: 0; }
   .ms-workspace .ms-tool, .ms-create-modes button { min-height: 44px; }

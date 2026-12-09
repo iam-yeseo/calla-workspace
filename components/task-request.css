@@ -1,32 +1,58 @@
-.request-page { max-width: 720px; color: var(--text); }
-.request-back { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; font-size: 13px; }
-.request-page .request-back { color: var(--muted); }
-.request-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 0 24px; border-bottom: 1px solid var(--border); }
-.request-heading h1 { font-size: clamp(25px, 3vw, 34px); line-height: 1.28; font-weight: 720; letter-spacing: -.045em; }
-.request-heading span, .request-source p { color: var(--muted); font-size: 13px; }
-.request-heading strong { color: var(--text); font-weight: 620; margin-left: 4px; }
-.request-page fieldset { min-width: 0; border: 0; margin: 0; padding: 24px 0; display: grid; gap: 18px; }
+.request-page { max-width: 720px; margin: 0 auto; color: var(--color-text-basic); }
+.request-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 15px; }
+.request-page .request-back { color: var(--color-text-primary); }
+.request-card { margin-top: 4px; padding: 24px; border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: var(--color-surface-white); }
+.request-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-bottom: 20px; border-bottom: 1px solid var(--color-divider-gray-light); }
+.request-heading h1 { font-size: var(--font-size-heading-medium); line-height: 1.5; font-weight: 700; letter-spacing: 0; }
+.request-heading span { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-subtle); font-size: 15px; }
+.request-heading strong { color: var(--color-text-basic); font-weight: 700; }
+.request-avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--av-bg, var(--avatar-indigo-bg)); color: var(--av-fg, var(--avatar-indigo-fg)); font-size: 13px; font-style: normal; font-weight: 700; }
+.request-source p, .request-help { color: var(--color-text-subtle); font-size: 13px; line-height: 1.5; }
+.request-page fieldset { min-width: 0; border: 0; margin: 0; padding: 24px 0; display: grid; gap: 20px; }
 .request-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.request-source { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border-radius: 8px; }
-.request-source > svg { color: var(--primary); }
-.request-source a { display: inline-flex; align-items: center; gap: 4px; font-weight: 640; }
-.request-source p { margin-top: 3px; line-height: 1.5; }
-.request-field { display: grid; gap: 7px; align-content: start; min-width: 0; font-weight: 620; }
-.request-field :is(input, textarea, select) { min-width: 0; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--text); font: inherit; font-weight: 400; }
-.request-field :is(input, textarea, select):focus { outline: 2px solid var(--primary); outline-offset: 1px; }
-.request-field textarea { resize: vertical; line-height: 1.55; min-height: 90px; }
-.request-field select:disabled { color: var(--muted); background: var(--surface); }
-.request-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-.request-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; padding: 18px 0; border-top: 1px solid var(--border); }
-.request-actions a, .request-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 15px; border-radius: 7px; font-weight: 620; }
-.request-actions a { color: var(--muted); }
-.ws-shell .request-actions button { background: var(--primary); color: var(--background); }
-.ws-shell .request-actions button:hover { background: var(--primary-hover); }
+.request-source { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--color-surface-gray-subtler); border-radius: var(--radius-large); }
+.request-source > svg { color: var(--color-element-primary); }
+.request-source a { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-primary); font-weight: 700; }
+.request-source p { margin-top: 2px; }
+.request-field, .request-label { display: grid; gap: 8px; align-content: start; min-width: 0; font-size: 15px; }
+.request-field :is(input, textarea, select), .request-check-add input {
+  min-width: 0; width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--color-border-gray-dark); border-radius: var(--radius-medium);
+  background: #fff; color: var(--color-text-basic); font: inherit; font-size: var(--font-size-body-medium);
+}
+.request-field :is(input, textarea, select):focus, .request-check-add input:focus { outline: 2px solid var(--color-border-primary); outline-offset: 1px; }
+.request-field textarea { resize: vertical; line-height: 1.5; min-height: 96px; font-size: 15px; }
+.request-field select:disabled { color: var(--color-text-subtle); background: var(--color-surface-gray-subtle); }
+.request-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
+.request-checklist { display: grid; gap: 6px; min-width: 0; }
+.ws-shell .request-checklist ul { margin: 0; padding: 0; list-style: none; }
+.request-checklist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--color-divider-gray-light); font-size: 15px; }
+.request-checklist li span { min-width: 0; overflow-wrap: anywhere; }
+.ws-shell .request-checklist li button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-medium); color: var(--color-icon-gray); }
+.ws-shell .request-checklist li button:hover { background: var(--color-surface-gray-subtler); }
+.request-check-add { display: flex; gap: 8px; margin-top: 6px; }
+.request-check-add input { flex: 1; }
+.ws-shell .request-check-add button {
+  display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 48px; padding: 0 16px; border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-medium); background: var(--color-button-secondary-fill); color: var(--color-text-primary); font-size: var(--font-size-body-medium); white-space: nowrap;
+}
+.ws-shell .request-check-add button:hover { background: var(--color-button-secondary-fill-hover); }
+.request-help:empty { display: none; }
+.request-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 24px; border-top: 1px solid var(--color-divider-gray-light); }
+.request-actions a, .request-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 16px; border-radius: var(--radius-medium); font-size: var(--font-size-body-medium); }
+.request-actions a { border: 1px solid var(--color-border-gray-dark); background: #fff; color: var(--color-text-basic); }
+.ws-shell .request-actions button { background: var(--color-button-primary-fill); color: #fff; }
+.ws-shell .request-actions button:hover { background: var(--color-button-primary-fill-hover); }
 .ws-shell .request-actions button:disabled { opacity: .55; cursor: wait; }
-.request-error { margin-bottom: 12px; color: color-mix(in srgb, var(--status-late) 68%, var(--text)); }
+.request-error { margin-bottom: 16px; color: var(--color-text-danger); }
+@media (max-width: 767px) {
+  .request-page { margin: -16px -16px -24px; min-height: 100dvh; background: #fff; }
+  .request-page .request-back { position: sticky; top: 0; z-index: 2; display: flex; min-height: 56px; padding: 0 16px; border-bottom: 1px solid var(--color-divider-gray-light); background: #fff; color: var(--color-text-basic); }
+  .request-card { margin: 0; padding: 16px 16px 32px; border: 0; border-radius: 0; }
+  .request-heading h1 { font-size: 22px; }
+  .request-heading { padding-bottom: 16px; }
+}
 @media (max-width: 540px) {
   .request-fields { grid-template-columns: 1fr; gap: 16px; }
   .request-source a { min-height: 44px; }
-  .request-heading { padding-bottom: 16px; }
-  .request-actions a, .request-actions button { padding-inline: 10px; }
+  .request-actions a, .request-actions button { padding-inline: 12px; }
 }

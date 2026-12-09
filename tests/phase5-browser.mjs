@@ -21,9 +21,9 @@ async function start(page, name) {
 
 export async function switchTo(page, from, to) {
   await go(page, '#home');
-  const banner = page.getByRole('banner');
-  await banner.getByRole('button', { name: from + ' 계정 메뉴' }).click();
-  await banner.getByRole('button', { name: '계정 전환' }).click();
+  const banner = page.locator('body');
+  await page.getByRole('button', { name: from + ' 계정 메뉴' }).click();
+  await page.getByRole('button', { name: '계정 전환' }).click();
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -123,13 +123,16 @@ async function transferredNotifications(page) {
   await openCenter(page);
   await notificationRow(page, unchecked).getByText('미확인', { exact: true }).waitFor();
   await notificationRow(page, dm).getByText('미확인', { exact: true }).waitFor();
+  // 알림을 열면 배지가 한 건 줄어든다. 갱신 전 값을 기준으로 삼지 않도록 줄어든 뒤의 수를 쓴다.
+  const countBeforeOpen = await unreadCount(page);
   const [oldNotificationHash] = await Promise.all([
     page.waitForEvent('framenavigated', frame => frame === page.mainFrame() && new URL(frame.url()).hash.startsWith('#notifications/')).then(frame => new URL(frame.url()).hash),
     notificationRow(page, previouslyOpened).click(),
   ]);
   assert.match(oldNotificationHash, /^#notifications\/.+/);
   await message(page, oldId).waitFor();
-  const countBeforeTransfer = await unreadCount(page);
+  const countBeforeTransfer = countBeforeOpen - 1;
+  await expectCount(page, countBeforeTransfer);
   await switchTo(page, '한서윤', '이정민');
   await go(page, '#admin');
   await main(page).getByRole('button', { name: '한서윤 계정 수정' }).click();
@@ -162,12 +165,15 @@ export async function reviewDayOnMobile(page, dmMessageId, departmentEvent, loca
   await tab(page, '메신저').tap();
   await main(page).locator('a[href="#messenger/dm-sales-tech"]').tap();
   await message(page, dmMessageId).waitFor();
+  await main(page).getByRole('link', { name: '대화 목록으로' }).tap();
   await tab(page, '업무').tap();
   await main(page).getByRole('region', { name: '업무 목록' }).locator('a[href^="#tasks/task-sales-quote"]').tap();
   await main(page).getByRole('combobox', { name: '업무 상태' }).selectOption({ label: '검토' });
-  await main(page).getByRole('spinbutton', { name: '진행률 (%)' }).fill('80');
-  await main(page).getByRole('button', { name: '진행 상태 저장' }).tap();
-  await main(page).getByText('진행 상태를 저장했습니다.').waitFor();
+  await main(page).getByText('이전 진행률 65%', { exact: true }).waitFor();
+  await main(page).getByRole('button', { name: '상태 저장' }).tap();
+  await main(page).getByText('업무 상태를 저장했습니다.').waitFor();
+  await main(page).getByText('이전 진행률 65%', { exact: true }).waitFor();
+  await main(page).getByRole('link', { name: '업무 목록으로' }).tap();
   await tab(page, '캘린더').tap();
   const selected = main(page).getByRole('region', { name: '선택한 날짜 일정' });
   const checkbox = type => main(page).getByRole('checkbox', { name: type + ' 일정' });

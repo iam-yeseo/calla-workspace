@@ -18,9 +18,9 @@ async function action(row, name) {
 
 async function switchTo(page, from, to) {
   await go(page, '#home');
-  const banner = page.getByRole('banner');
+  const banner = page.locator('body');
   await banner.getByRole('button', { name: `${from} 계정 메뉴` }).click();
-  await banner.getByRole('button', { name: '계정 전환' }).click();
+  await page.getByRole('button', { name: '계정 전환' }).click();
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -165,6 +165,17 @@ async function composeAndEdit(page) {
   })));
   await page.getByRole('alert').filter({hasText:'최대 3개'}).waitFor();
   assert.match(await field.inputValue(), /P3-401/);
+  // 이미 3개를 붙인 뒤 네 번째를 고르면 기존 3개와 입력은 그대로 두고 개수 제한만 안내한다.
+  const kept = [1, 2, 3].map(number => `기존-${number}.txt`);
+  await file.setInputFiles(kept.map(name => ({ name, mimeType: 'text/plain', buffer: Buffer.from('확인') })));
+  for (const name of kept) await page.getByRole('button', { name: `${name} 첨부 제거` }).waitFor();
+  assert.equal(await page.getByRole('alert').filter({hasText:'최대 3개'}).count(), 0);
+  await file.setInputFiles({ name: '네번째.txt', mimeType: 'text/plain', buffer: Buffer.from('확인') });
+  await page.getByRole('alert').filter({hasText:'최대 3개'}).waitFor();
+  for (const name of kept) assert.equal(await page.getByRole('button', { name: `${name} 첨부 제거` }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: '네번째.txt 첨부 제거' }).count(), 0);
+  assert.match(await field.inputValue(), /P3-401/);
+  for (const name of kept) await page.getByRole('button', { name: `${name} 첨부 제거` }).click();
   await file.setInputFiles({ name:'배선검사.txt', mimeType:'text/plain', buffer:Buffer.from('시연 문서') });
   await page.getByRole('button', { name:'배선검사.txt 첨부 제거' }).click();
   const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG5sAAAAASUVORK5CYII=', 'base64');

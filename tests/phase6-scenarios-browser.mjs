@@ -19,7 +19,7 @@ const otherDepartmentMembers = {
 async function checkPriorityFilters(page) {
   await go(page, '#tasks?filter=all');
   const list = main(page).getByRole('region', { name: '업무 목록', exact: true });
-  const rows = list.locator('a[href^="#tasks/"]');
+  const rows = list.locator('a[href^="#tasks/task-"]');
   await rows.first().waitFor();
   const total = await rows.count();
   const priorities = ['낮음', '보통', '높음', '긴급'];
@@ -40,7 +40,7 @@ async function checkPriorityFilters(page) {
     await row.click();
     const detail = main(page).getByRole('region', { name: '업무 상세' });
     await detail.getByRole('definition').getByText(value, { exact: true }).waitFor();
-    await detail.getByText(dueDate, { exact: true }).waitFor();
+    await detail.locator('time[datetime="' + dueDate + '"]').waitFor();
     await detail.getByRole('link', { name: '업무 목록으로' }).click();
   }
   await main(page).getByRole('combobox', { name: '상태 필터' }).selectOption({ label: '완료' });
@@ -113,9 +113,11 @@ async function continuousDay(page) {
 
   // 같은 탭을 좁힌 후 로그아웃·로그인한다. 계정 포인터만 바뀌고 IndexedDB는 유지된다.
   await page.setViewportSize({ width: 390, height: 844 });
-  const banner = page.getByRole('banner');
-  await banner.getByRole('button', { name: '한서윤 계정 메뉴' }).tap();
-  await banner.getByRole('button', { name: '로그아웃' }).tap();
+  // 모바일 상세 화면에는 계정 메뉴가 없으므로 홈으로 나온다.
+  await go(page, '#home');
+  const banner = page.locator('body');
+  await page.getByRole('button', { name: '한서윤 계정 메뉴' }).tap();
+  await page.getByRole('button', { name: '로그아웃' }).tap();
   await selectAccount(page, '한서윤');
   await main(page).getByRole('heading', { name: /한서윤/, level: 1 }).waitFor();
   await reviewDayOnMobile(page, source.id, '렌탈 장비 출고 점검', '렌탈 출고장');
@@ -123,9 +125,9 @@ async function continuousDay(page) {
   await page.reload();
   await main(page).getByRole('heading', { name: '신규 콘솔 사내 시연', exact: true }).waitFor();
   await go(page, '#tasks/task-sales-quote');
-  const progress = main(page).getByRole('spinbutton', { name: '진행률 (%)' });
-  await progress.waitFor();
-  assert.equal(await progress.inputValue(), '80');
+  // 모바일에서 바꾼 상태는 남고, 체크리스트 이전의 진행률은 이전 값으로 그대로 보인다.
+  await main(page).getByText('이전 진행률 65%', { exact: true }).waitFor();
+  assert.equal(await main(page).getByRole('combobox', { name: '업무 상태' }).inputValue(), '검토');
   await switchTo(page, '한서윤', '최민재');
   assert.equal(await companyEvent(page), companyDetails);
   await go(page, oldThread);

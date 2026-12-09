@@ -1,0 +1,29 @@
+.task-status, .task-priority, .task-late, .task-progress { display: inline-flex; align-items: center; white-space: nowrap; }
+.task-status {
+  --task-tone: var(--color-status-waiting-icon); --task-surface: var(--color-status-waiting-surface);
+  gap: 4px; padding: 2px 8px 2px 6px; border-radius: var(--radius-small); background: var(--task-surface);
+  color: var(--color-text-basic); font-size: 15px; line-height: 1.5;
+}
+.task-status svg { color: var(--task-tone); }
+.task-status-plain { padding: 0; background: transparent; }
+.task-status[data-status="진행 중"] { --task-tone: var(--color-status-progress-icon); --task-surface: var(--color-status-progress-surface); }
+.task-status[data-status="검토"] { --task-tone: var(--color-status-review-icon); --task-surface: var(--color-status-review-surface); }
+.task-status[data-status="완료"] { --task-tone: var(--color-status-done-icon); --task-surface: var(--color-status-done-surface); }
+.task-priority { gap: 2px; color: var(--color-text-basic); font-size: 15px; }
+.task-priority svg { color: var(--color-priority-normal); }
+.task-priority[data-priority="낮음"] svg { color: var(--color-priority-low); }
+.task-priority[data-priority="높음"] svg { color: var(--color-priority-high); }
+.task-priority[data-priority="긴급"] svg { color: var(--color-priority-urgent); }
+.task-late {
+  gap: 4px; flex: none; padding: 2px 8px 2px 6px; border-radius: var(--radius-small);
+  background: var(--color-status-late-surface); color: var(--color-text-danger); font-size: 15px; font-weight: 400; line-height: 1.5;
+}
+.task-late svg { color: var(--color-status-late-icon); }
+.task-progress { gap: 12px; min-width: 0; font-variant-numeric: tabular-nums; }
+.task-progress-track { display: block; flex: 1 1 80px; min-width: 40px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--color-element-gray-light); }
+.task-progress-track i { display: block; height: 100%; border-radius: 4px; background: var(--color-element-primary); }
+.task-progress[data-legacy] .task-progress-track i { background: var(--color-element-gray-dark); }
+.task-progress-value { flex: none; min-width: 40px; color: var(--color-text-subtle); font-size: 13px; text-align: right; }
+.task-progress-legacy { color: var(--color-text-subtle); }
+.task-progress-wide { display: flex; width: 100%; }
+.task-progress-wide .task-progress-track { flex: 1; }

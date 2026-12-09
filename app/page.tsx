@@ -31,17 +31,23 @@ export default function Home() {
   const userId = useRef<string | null | undefined>(undefined);
   const revision = useRef(0);
   const focusLogin = useRef(false);
+  // 워크스페이스가 화면에 열려 있는지. 닫힌 동안에는 확인용 재조회가 화면을 되살리지 않는다.
+  const shown = useRef(false);
 
   const accept = useCallback((next: WorkspaceSnapshot) => {
     const nextId = next.current?.id ?? null;
     if (userId.current !== undefined && userId.current !== nextId) {
       focusLogin.current = nextId === null;
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      // Next가 감싼 history.replaceState는 라우터 주소를 뒤늦게 한 번 더 맞춘다. 그 사이 직원이 메뉴를
+      // 눌러 옮긴 해시가 지워지지 않도록 브라우저 원본 메서드로 해시만 비운다.
+      const { workOsNotification: _restore, ...state } = (window.history.state ?? {}) as Record<string, unknown>;
+      History.prototype.replaceState.call(window.history, state, "", window.location.pathname + window.location.search);
       setPanel(null);
       setResetError("");
       setFeedback(null);
     }
     userId.current = nextId;
+    shown.current = true;
     setWorkspace(next);
     setRecoveryAccount(null);
     setLoadError("");
@@ -65,6 +71,7 @@ export default function Home() {
       if (version === revision.current) accept(next);
     } catch (error) {
       if (version === revision.current) {
+        shown.current = false;
         setLoadError(errorMessage(error));
         setPanel(null);
         setWorkspace(null);
@@ -74,9 +81,37 @@ export default function Home() {
     }
   }, [accept]);
 
+  // 화면이 요청한 확인용 재조회. 저장이 거절된 뒤 최신 내용을 보여 주려는 것이므로, 읽지 못하면 보던 화면을
+  // 그대로 둔다. 오류 화면으로 바꾸면 편집기가 내려가 저장에 실패한 입력까지 사라진다. 편집기에는 이미 실패
+  // 안내가 있고, 다음 저장이나 변경 알림에서 다시 읽는다.
+  const refresh = useCallback(async () => {
+    // 닫힌 화면에는 지킬 입력이 없다. 로딩·오류 화면은 진행 중인 재조회나 ‘다시 시도’가 연다.
+    if (!shown.current) return;
+    const version = revision.current;
+    let next: WorkspaceSnapshot;
+    try { next = await loadWorkspace(); } catch { return; }
+    // 그 사이 시작된 재조회가 있으면 그쪽이 더 새 내용을 읽는다. 없으면 먼저 시작된 재조회의 결과가 덮지 못하게 한다.
+    if (version !== revision.current) return;
+    ++revision.current;
+    accept(next);
+  }, [accept]);
+
+  // 저장 단계가 계정 불일치를 확인했다. 이 창이 그리던 화면은 더 이상 현재 계정의 것이 아니므로, 새 계정을
+  // 읽기 전에 먼저 닫는다. 이전 직원의 업무 본문·편집기·입력하던 내용이 함께 내려간다. 읽는 동안에는 로딩
+  // 화면이, 읽지 못하면 오류·재시도 화면이 보이고, 읽으면 현재 계정의 권한으로 열린다.
+  const leave = useCallback(() => {
+    shown.current = false;
+    setPanel(null);
+    setResetError("");
+    setFeedback(null);
+    setLoadError("");
+    setWorkspace(null);
+    void reload();
+  }, [reload]);
+
   useEffect(() => {
     void reload();
-    const unsubscribe = subscribeWorkspace(() => { void reload(); });
+    const unsubscribe = subscribeWorkspace(() => { void reload(); }, () => { void refresh(); }, leave);
     let renderedDay = seoulDate(new Date());
     const refreshDate = () => {
       const today = seoulDate(new Date());
@@ -93,7 +128,7 @@ export default function Home() {
       document.removeEventListener("visibilitychange", refreshDate);
       unsubscribe();
     };
-  }, [reload]);
+  }, [reload, refresh, leave]);
 
   async function apply(pending: Promise<WorkspaceSnapshot>) {
     await pending;

@@ -12,9 +12,9 @@ async function login(page, who) {
 }
 
 async function switchInPlace(page, from, to) {
-  const header = page.getByRole('banner');
-  await header.getByRole('button', { name: from + ' 계정 메뉴' }).click();
-  await header.getByRole('button', { name: '계정 전환', exact: true }).click();
+  const header = page.locator('body');
+  await page.getByRole('button', { name: from + ' 계정 메뉴' }).click();
+  await page.getByRole('button', { name: '계정 전환', exact: true }).click();
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -54,7 +54,8 @@ function storedRecords(page, taskId = '') {
           notifications: data.taskNotifications.length,
           workLogs: data.workLogs.length,
           notices: data.notices.length,
-          task: task ? { status: task.status, progress: task.progress, updatedAt: task.updatedAt } : null,
+          task: task ? { status: task.status, progress: task.progress, updatedAt: task.updatedAt,
+            checklist: (task.checklist ?? []).map(item => [item.text, item.done]) } : null,
         });
       };
     };
@@ -81,6 +82,10 @@ async function taskRecovery(page) {
   await fields.assignee.selectOption('emp-tech');
   await fields.date.fill('2027-02-12');
   await fields.priority.selectOption('긴급');
+  for (const item of ['배선 점검', '출력 확인']) {
+    await scope.getByRole('textbox', { name: '추가할 체크 항목' }).fill(item);
+    await scope.getByRole('button', { name: '항목 추가' }).click();
+  }
   const before = await storedRecords(page);
   await failNextWrite(page);
   const send = scope.getByRole('button', { name: '업무 요청 보내기' });
@@ -89,6 +94,7 @@ async function taskRecovery(page) {
   assert.deepEqual(await Promise.all(Object.values(fields).map(field => field.inputValue())),
     [title, body, 'tech', 'emp-tech', '2027-02-12', '긴급']);
   assert.deepEqual(await storedRecords(page), before, '실패한 요청과 알림은 함께 롤백');
+  for (const item of ['배선 점검', '출력 확인']) await scope.getByRole('button', { name: `‘${item}’ 항목 빼기` }).waitFor();
   await send.click();
   await scope.getByRole('heading', { name: title, exact: true }).waitFor();
   const path = new URL(page.url()).hash.split('?')[0];
@@ -96,43 +102,83 @@ async function taskRecovery(page) {
   assert.deepEqual(await storedRecords(page), { ...before, tasks: before.tasks + 1, notifications: before.notifications + 1 });
   await switchInPlace(page, '한서윤', '김도현');
   await go(page, path);
-  const edit = scope.getByRole('form', { name: '업무 진행 상태 변경' });
+  assert.deepEqual((await storedRecords(page, id)).task.checklist, [['배선 점검', false], ['출력 확인', false]], '재시도해도 체크 항목까지 한 번만 저장');
+  const edit = scope.getByRole('form', { name: '업무 상태 변경' });
   const status = edit.getByRole('combobox', { name: '업무 상태' });
-  const progress = edit.getByRole('spinbutton', { name: '진행률 (%)' });
-  const save = edit.getByRole('button', { name: '진행 상태 저장' });
-  await status.selectOption('진행 중'); await progress.fill('48');
-  const previous = await storedRecords(page, id);
+  const save = edit.getByRole('button', { name: '상태 저장' });
+  const checks = scope.getByRole('region', { name: '체크리스트' });
+  const detail = scope.getByRole('region', { name: '업무 상세' });
+
+  // 체크 저장 실패: 선택은 되돌리고 같은 변경을 다시 보낼 수 있다.
+  let previous = await storedRecords(page, id);
+  await failNextWrite(page);
+  await checks.getByRole('checkbox', { name: '배선 점검', exact: true }).click();
+  await checks.getByRole('alert').getByRole('button', { name: '다시 시도' }).waitFor();
+  assert.deepEqual(await storedRecords(page, id), previous);
+  await detail.getByText('2개 중 0개 완료 · 0%', { exact: true }).waitFor();
+  await checks.getByRole('alert').getByRole('button', { name: '다시 시도' }).click();
+  await detail.getByText('2개 중 1개 완료 · 50%', { exact: true }).waitFor();
+  assert.deepEqual((await storedRecords(page, id)).task.checklist, [['배선 점검', true], ['출력 확인', false]]);
+
+  // 항목 추가 실패: 입력한 글이 남고, 재시도해도 한 건만 추가된다.
+  const draft = checks.getByRole('textbox', { name: '추가할 체크 항목' });
+  await draft.fill('예비 앰프 전원 확인');
+  previous = await storedRecords(page, id);
+  await failNextWrite(page);
+  await checks.getByRole('button', { name: '추가', exact: true }).click();
+  await checks.getByRole('alert').getByRole('button', { name: '다시 시도' }).waitFor();
+  assert.equal(await draft.inputValue(), '예비 앰프 전원 확인');
+  assert.deepEqual(await storedRecords(page, id), previous);
+  await checks.getByRole('alert').getByRole('button', { name: '다시 시도' }).click();
+  await detail.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), '');
+  assert.deepEqual((await storedRecords(page, id)).task.checklist.map(row => row[0]), ['배선 점검', '출력 확인', '예비 앰프 전원 확인']);
+
+  // 상태 저장 실패: 고른 상태가 남고 재시도하면 상태만 바뀐다.
+  await status.selectOption('진행 중');
+  previous = await storedRecords(page, id);
   await failNextWrite(page);
   await save.click();
   await edit.getByRole('alert').filter({ hasText: '다시 시도' }).waitFor();
   assert.equal(await status.inputValue(), '진행 중');
-  assert.equal(await progress.inputValue(), '48');
   assert.deepEqual(await storedRecords(page, id), previous);
   await save.click();
-  await edit.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
+  await edit.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
   const persisted = await storedRecords(page, id);
-  assert.equal(persisted.task.progress, 48); assert.equal(persisted.task.status, '진행 중');
+  assert.equal(persisted.task.progress, 33); assert.equal(persisted.task.status, '진행 중');
   assert.equal(persisted.tasks, previous.tasks); assert.equal(persisted.notifications, previous.notifications);
   await page.reload();
   await edit.waitFor();
-  assert.equal(await progress.inputValue(), '48');
-  await progress.fill('61');
+  assert.equal(await status.inputValue(), '진행 중');
+  await status.selectOption('완료');
   const other = await page.context().newPage();
   try {
     await other.goto(page.url());
-    const theirEdit = main(other).getByRole('form', { name: '업무 진행 상태 변경' });
-    await theirEdit.getByRole('spinbutton', { name: '진행률 (%)' }).fill('54');
-    await theirEdit.getByRole('button', { name: '진행 상태 저장' }).click();
-    await theirEdit.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
-    const conflict = edit.getByRole('status').filter({ hasText: '54%' });
+    const theirs = main(other);
+    // 다른 탭의 체크는 충돌이 아니다. 상태가 바뀌었을 때만 다시 확인받는다.
+    await theirs.getByRole('checkbox', { name: '출력 확인', exact: true }).check();
+    await theirs.getByText('3개 중 2개 완료 · 67%', { exact: true }).waitFor();
+    await detail.getByText('3개 중 2개 완료 · 67%', { exact: true }).waitFor();
+    assert.equal(await save.isDisabled(), false);
+    assert.equal(await status.inputValue(), '완료');
+    const theirEdit = theirs.getByRole('form', { name: '업무 상태 변경' });
+    await theirEdit.getByRole('combobox', { name: '업무 상태' }).selectOption('검토');
+    await theirEdit.getByRole('button', { name: '상태 저장' }).click();
+    await theirEdit.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
+    const conflict = edit.getByRole('status').filter({ hasText: '검토' });
     await conflict.waitFor();
     assert.equal(await save.isDisabled(), true);
-    assert.equal(await progress.inputValue(), '61');
-    assert.equal((await storedRecords(page, id)).task.progress, 54);
+    assert.equal(await status.inputValue(), '완료');
+    assert.equal((await storedRecords(page, id)).task.status, '검토');
     await conflict.getByRole('button', { name: '최신값 확인하고 계속 편집' }).click();
     await save.click();
-    await edit.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
-    assert.equal((await storedRecords(page, id)).task.progress, 61);
+    // 체크하지 않은 항목이 하나 남아 있어 완료 전에 한 번 확인받는다.
+    await edit.getByRole('group', { name: '완료 확인' }).getByText(/3개 중 1개 남아 있습니다/).waitFor();
+    assert.equal((await storedRecords(page, id)).task.status, '검토');
+    await edit.getByRole('button', { name: '남은 항목 두고 완료' }).click();
+    await edit.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
+    const final = (await storedRecords(page, id)).task;
+    assert.deepEqual([final.status, final.progress], ['완료', 67]);
   } finally { await other.close(); }
 }
 

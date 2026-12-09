@@ -24,24 +24,32 @@ async function desktop(page) {
   await page.goto(new URL('#admin', target).href);
   await page.getByRole('heading', { name: '이 화면을 열 수 없습니다' }).waitFor();
   await nav.getByRole('link', { name: '홈', exact: true }).click();
-  const profileButton = page.getByRole('button', { name: '프로필 설정' });
-  await profileButton.click();
+  // B타입 홈에는 프로필 카드가 없어 사이드바 계정 메뉴에서 프로필을 연다.
+  const account = page.getByRole('button', { name: '한서윤 계정 메뉴' });
+  await account.click();
+  await page.getByRole('button', { name: '내 프로필' }).click();
   const profile = page.getByRole('dialog', { name: '내 프로필' });
   await profile.getByLabel('사내 내선번호').fill('9191');
   await profile.getByRole('button', { name: '변경 사항 저장' }).click();
   await profile.waitFor({ state: 'hidden' });
   await page.reload();
   await page.getByRole('heading', { level: 1, name: /한서윤/ }).waitFor();
-  await page.getByText('9191', { exact: true }).waitFor();
+  await account.click();
+  await page.getByRole('button', { name: '내 프로필' }).click();
+  assert.equal(await profile.getByLabel('사내 내선번호').inputValue(), '9191');
+  await profile.getByRole('button', { name: '취소' }).click();
+  await profile.waitFor({ state: 'hidden' });
 
-  const header = page.getByRole('banner');
-  await header.getByRole('button', { name: '한서윤 계정 메뉴' }).click();
-  await header.getByRole('button', { name: '계정 전환' }).click();
+  await account.click();
+  await page.getByRole('button', { name: '계정 전환' }).click();
   await selectAccount(page, '김도현', true);
   await page.getByRole('heading', { level: 1, name: /김도현/ }).waitFor();
-  assert.equal(await page.getByText('9191', { exact: true }).count(), 0);
-  await header.getByRole('button', { name: '김도현 계정 메뉴' }).click();
-  await header.getByRole('button', { name: '로그아웃' }).click();
+  await page.getByRole('button', { name: '김도현 계정 메뉴' }).click();
+  await page.getByRole('button', { name: '내 프로필' }).click();
+  assert.notEqual(await profile.getByLabel('사내 내선번호').inputValue(), '9191');
+  await profile.getByRole('button', { name: '취소' }).click();
+  await page.getByRole('button', { name: '김도현 계정 메뉴' }).click();
+  await page.getByRole('button', { name: '로그아웃' }).click();
   await login.waitFor();
   await page.reload();
   await login.waitFor();
@@ -52,7 +60,7 @@ async function mobile(page) {
   await selectAccount(page, '이정민');
   const nav = page.getByRole('navigation', { name: '모바일 하단 메뉴' });
   await nav.waitFor();
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['홈', '메신저', '업무', '캘린더', '더보기']);
+  assert.deepEqual(await nav.locator('a .ws-tab-label').allTextContents(), ['홈', '메신저', '업무', '캘린더', '더보기']);
   assert.equal(await page.getByRole('navigation', { name: '메인 메뉴' }).count(), 0);
   for (const name of ['메신저', '업무', '캘린더', '더보기']) {
     await nav.getByRole('link', { name, exact: true }).tap();
@@ -73,15 +81,18 @@ async function mobile(page) {
   await openReset.tap();
   await reset.getByRole('button', { name: '취소' }).tap();
   await reset.waitFor({ state: 'hidden' });
-  await nav.getByRole('link', { name: '홈', exact: true }).tap();
-  await main.getByText('9192', { exact: true }).waitFor();
   await nav.getByRole('link', { name: '더보기' }).tap();
+  await main.getByRole('button', { name: '내 프로필' }).tap();
+  assert.equal(await field.inputValue(), '9192');
+  await profile.getByRole('button', { name: '취소' }).tap();
   await main.getByRole('link', { name: '관리자' }).tap();
   await openReset.tap();
   await reset.getByRole('button', { name: '초기화하기' }).tap();
   await page.getByRole('form', { name: '데모 계정 선택' }).waitFor();
   await selectAccount(page, '이정민');
-  await main.getByText(seedExtension, { exact: true }).waitFor();
+  await nav.getByRole('link', { name: '더보기' }).tap();
+  await main.getByRole('button', { name: '내 프로필' }).tap();
+  assert.equal(await field.inputValue(), seedExtension);
 }
 
 async function storageRecovery(page) {

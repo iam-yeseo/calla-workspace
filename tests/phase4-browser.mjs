@@ -17,9 +17,9 @@ async function start(page, name) {
 
 async function switchTo(page, from, to) {
   await go(page, '#home');
-  const banner = page.getByRole('banner');
+  const banner = page.locator('body');
   await banner.getByRole('button', { name: `${from} 계정 메뉴` }).click();
-  await banner.getByRole('button', { name: '계정 전환' }).click();
+  await page.getByRole('button', { name: '계정 전환' }).click();
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -54,13 +54,18 @@ async function requestFromDm(page, message, attachment) {
   return { id, original, handoff: new URL(page.url()).hash };
 }
 
-async function submitTask(page, { title, body, department, assignee, priority = '높음', dueDate = today }) {
+async function submitTask(page, { title, body, department, assignee, priority = '높음', dueDate = today, checklist = [] }) {
   await page.getByLabel('업무 제목', { exact: true }).fill(title);
   await page.getByLabel('공유할 내용', { exact: true }).fill(body);
   await page.getByRole('combobox', { name: '담당 부서', exact: true }).selectOption({ label: department });
   await page.getByRole('combobox', { name: '담당자', exact: true }).selectOption(assignee);
   await page.getByLabel('마감일', { exact: true }).fill(dueDate);
   await page.getByRole('combobox', { name: '우선순위', exact: true }).selectOption({ label: priority });
+  for (const item of checklist) {
+    await page.getByRole('textbox', { name: '추가할 체크 항목' }).fill(item);
+    await page.getByRole('button', { name: '항목 추가' }).click();
+    await page.getByRole('button', { name: `‘${item}’ 항목 빼기` }).waitFor();
+  }
   await page.getByRole('button', { name: '업무 요청 보내기' }).click();
   await page.getByRole('heading', { name: title, exact: true }).waitFor();
   const hash = new URL(page.url()).hash;
@@ -76,13 +81,21 @@ export async function lifecycle(page) {
   const source = await requestFromDm(page, '별관 공연장 무선 레벨 검토 A-401');
   const title = '별관 랙 송신 레벨 확인 A-402';
   const body = '현장 담당자에게 전달할 테스트 전압과 레벨을 기록해 주세요.';
-  const task = await submitTask(page, { title, body, department: '기술영업팀', assignee: 'emp-tech' });
+  const checklist = ['수량 확인', '주파수 설정', '현장 테스트'];
+  const task = await submitTask(page, { title, body, department: '기술영업팀', assignee: 'emp-tech', checklist });
   const main = page.getByRole('main');
   const panel = main.getByRole('region', { name: '업무 상세' });
+  const row = taskList(page).getByRole('link').filter({ hasText: title });
+  const box = name => panel.getByRole('checkbox', { name, exact: true });
   await panel.getByText(body, { exact: true }).waitFor();
   await panel.getByText(task.id, { exact: true }).waitFor();
   assert.equal(await taskList(page).isVisible(), true);
-  assert.equal(await page.getByRole('button', { name: '진행 상태 저장' }).count(), 0);
+  // 요청자는 체크리스트와 진행률을 읽기만 한다.
+  await panel.getByText('3개 중 0개 완료 · 0%', { exact: true }).waitFor();
+  for (const item of checklist) await panel.getByText(item, { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('checkbox').count(), 0);
+  assert.equal(await panel.getByRole('textbox', { name: '추가할 체크 항목' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '상태 저장' }).count(), 0);
   await main.getByRole('link', { name: '원본 메시지 열기' }).click();
   const origin = page.locator(`article[data-message-id="${source.id}"]:visible`);
   await origin.getByRole('button', { name: new RegExp(title) }).click();
@@ -100,23 +113,55 @@ export async function lifecycle(page) {
   await bell.click();
   await notification.getByText('확인함', { exact: true }).waitFor();
   await page.getByRole('navigation', { name: '메인 메뉴' }).getByRole('link', { name: '업무', exact: true }).click();
-  await taskList(page).getByRole('link').filter({ hasText: title }).click();
+  await row.click();
   const state = page.getByRole('combobox', { name: '업무 상태', exact: true });
-  const progress = page.getByRole('spinbutton', { name: '진행률 (%)', exact: true });
   assert.equal(await state.inputValue(), '대기');
-  assert.equal(await progress.inputValue(), '0');
+  assert.equal(await page.getByRole('spinbutton').count(), 0, '진행률을 직접 입력하는 칸은 없다');
+  // 담당자가 3개 중 2개를 체크하면 목록과 상세가 함께 67%가 된다.
+  await box('수량 확인').check();
+  await box('주파수 설정').check();
+  await panel.getByText('3개 중 2개 완료 · 67%', { exact: true }).waitFor();
+  await row.getByText('67%', { exact: true }).waitFor();
+  assert.equal(await state.inputValue(), '대기', '체크만으로 상태가 바뀌지 않는다');
+  await page.reload();
+  await panel.getByText('3개 중 2개 완료 · 67%', { exact: true }).waitFor();
+  assert.equal(await box('수량 확인').isChecked(), true);
+  assert.equal(await box('현장 테스트').isChecked(), false);
+  await switchTo(page, '김도현', '한서윤');
+  await go(page, '#tasks?filter=requested');
+  await row.getByText('67%', { exact: true }).waitFor();
+  await row.click();
+  await panel.getByText('3개 중 2개 완료 · 67%', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('checkbox').count(), 0);
+  await switchTo(page, '한서윤', '김도현');
+  await go(page, task.path);
+  await box('주파수 설정').uncheck();
+  await panel.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
+  await row.getByText('33%', { exact: true }).waitFor();
+  // 담당자는 항목을 추가·수정·삭제할 수 있다.
+  await panel.getByRole('textbox', { name: '추가할 체크 항목' }).fill('예비 배터리');
+  await panel.getByRole('button', { name: '추가', exact: true }).click();
+  await panel.getByText('4개 중 1개 완료 · 25%', { exact: true }).waitFor();
+  await panel.getByRole('button', { name: '‘예비 배터리’ 수정' }).click();
+  await panel.getByRole('textbox', { name: '체크 항목 내용' }).fill('예비 배터리 확인');
+  await panel.getByRole('button', { name: '저장', exact: true }).click();
+  await box('예비 배터리 확인').waitFor();
+  await panel.getByRole('button', { name: '‘예비 배터리 확인’ 삭제' }).click();
+  await panel.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
   await state.selectOption({ label: '진행 중' });
-  await progress.fill('40');
-  await page.getByRole('button', { name: '진행 상태 저장' }).click();
-  await page.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '상태 저장' }).click();
+  await page.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
+  await panel.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
   await page.reload();
   await state.waitFor();
   assert.equal(await state.inputValue(), '진행 중');
-  assert.equal(await progress.inputValue(), '40');
+  await box('주파수 설정').check();
+  await box('현장 테스트').check();
+  await panel.getByText('3개 중 3개 완료 · 100%', { exact: true }).waitFor();
+  assert.equal(await state.inputValue(), '진행 중', '100%가 되어도 완료는 담당자가 직접 고른다');
   await state.selectOption({ label: '완료' });
-  assert.equal(await progress.inputValue(), '100');
-  await page.getByRole('button', { name: '진행 상태 저장' }).click();
-  await page.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '상태 저장' }).click();
+  await page.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
   await switchTo(page, '김도현', '한서윤');
   await go(page, '#tasks');
   await main.getByRole('link', { name: /^내가 요청한 업무 \d+건$/ }).click();
@@ -131,11 +176,11 @@ export async function lifecycle(page) {
   assert.match(await completed.innerText(), /완료/);
   await completed.click();
   await main.getByText(task.id, { exact: true }).waitFor();
-  await panel.getByText('100%', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '진행 상태 저장' }).count(), 0);
+  await panel.getByText('3개 중 3개 완료 · 100%', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '상태 저장' }).count(), 0);
   await panel.getByRole('link', { name: '업무 목록으로' }).click();
   const filteredList = new URL(page.url()).hash;
-  await main.getByRole('link', { name: '업무 요청', exact: true }).click();
+  await page.getByRole('link', { name: '업무 요청', exact: true }).click();
   await main.getByRole('heading', { name: '업무 요청 작성' }).waitFor();
   assert.equal(await main.getByRole('link', { name: '원본 메시지 열기' }).count(), 0);
   assert.equal(await main.getByRole('combobox', { name: '담당자', exact: true }).isDisabled(), true);
@@ -215,10 +260,19 @@ async function mobileProfileRequest(page) {
   await taskList(page).getByRole('link').filter({ hasText: title }).tap();
   const state = main.getByRole('combobox', { name: '업무 상태', exact: true });
   await state.selectOption({ label: '검토' });
-  await main.getByRole('spinbutton', { name: '진행률 (%)' }).fill('80');
-  await main.getByRole('button', { name: '진행 상태 저장' }).tap();
-  await main.getByText('진행 상태를 저장했습니다.', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await main.getByRole('button', { name: '상태 저장' }).tap();
+  await main.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
+  // 체크 항목 없이 요청한 업무도 담당자가 항목을 넣으면 그때부터 계산한다.
+  await main.getByText('체크 항목 없음 · 0%', { exact: true }).waitFor();
+  await main.getByRole('textbox', { name: '추가할 체크 항목' }).fill('케이블 길이 확인');
+  await main.getByRole('button', { name: '추가', exact: true }).tap();
+  await main.getByRole('checkbox', { name: '케이블 길이 확인', exact: true }).check();
+  await main.getByText('1개 중 1개 완료 · 100%', { exact: true }).waitFor();
+  assert.equal(await state.inputValue(), '검토');
+  // 모바일 에뮬레이션은 넘친 만큼 innerWidth도 늘어나므로 기기 폭과 직접 비교한다.
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
+  const edge = await main.getByRole('button', { name: '‘케이블 길이 확인’ 삭제' }).boundingBox();
+  assert.ok(edge.x + edge.width <= page.viewportSize().width, '체크 항목 삭제 버튼이 화면 안에 표시');
 }
 
 async function journals(page) {

@@ -10,14 +10,14 @@ import {
 } from "./workspace-data";
 
 import { activityForAccount, createActivityData, seoulDate, type ActivityData } from "./activity";
-import { storedActivity, StoredActivityError } from "./stored-activity";
+import { reconcileTaskProgress, storedActivity, StoredActivityError } from "./stored-activity";
 import { addSeedNotifications, monthlySeedEvents, seedMessageAttachments, seedWorkLogs } from "./activity-seed";
 import {
   addNotice, changeNotice, changedShortcut, emptyShortcuts, publicShortcuts,
   type CreateNoticeInput, type UpdateNoticeInput, type NotificationTarget, type ShortcutKind,
 } from "./communications";
-import { addTask, changeTaskProgress, addWorkLog, changeWorkLog } from "./task-commands";
-import type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput } from "./task-types";
+import { addTask, changeTaskChecklist, changeTaskStatus, addWorkLog, changeWorkLog } from "./task-commands";
+import type { ChecklistChange, CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskStatusInput } from "./task-types";
 import {
   appendMessage, attachmentMetadata, directConversation, groupConversation, reactToMessage,
   readMessages, removeMessage, reviseMessage, taskSource, type MessengerContext,
@@ -34,16 +34,19 @@ export type { CatalogKind, EmployeeInput, GrantScopes, PermissionKey, RoleGrant 
 export { AVATARS };
 export type { CatalogEntry, Employee, WorkspaceSnapshot };
 export type { AttachmentMeta, CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
-export type { CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskProgressInput, WorkLog } from "./task-types";
+export type { ChecklistChange, ChecklistItem, CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskStatusInput, WorkLog } from "./task-types";
 export type {
   CreateNoticeInput, UpdateNoticeInput, VisibleNotification, NotificationTarget, ShortcutKind, ShortcutSetting, ShortcutSettings,
 } from "./communications";
 
 const DATABASE = "work-os-demo";
-const DATABASE_VERSION = 5;
+// v6: 체크리스트 진행률. 버전을 올려 체크리스트를 모르는 이전 버전 탭이 같은 저장소에 쓰지 못하게 한다.
+const DATABASE_VERSION = 6;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
+const REFRESH = "work-os:refresh";
+const ACCOUNT = "work-os:account";
 const BLOBS = "attachmentBlobs";
 const STORES = ["configuration", "employees", "activity", BLOBS];
 
@@ -71,21 +74,48 @@ function migrateConfiguration(previous: Omit<Configuration, "schemaVersion" | "s
   };
 }
 
+const storageFailures = new WeakSet<Error>();
+
 function storageError(cause: unknown): Error {
+  const error = new Error(storageMessage(cause));
+  storageFailures.add(error);
+  return error;
+}
+
+/**
+ * 저장소를 열거나 쓰지 못해 난 오류인지 알려 준다. 권한·충돌처럼 저장된 내용을 보고 명령을 거절한 경우와 달리
+ * 이 창이 보던 내용이 낡았다는 뜻이 아니므로, 화면을 다시 읽지 않고 입력을 둔 채 다시 시도하면 된다.
+ */
+export function isStorageFailure(error: unknown): boolean {
+  return error instanceof Error && storageFailures.has(error);
+}
+
+const accountMismatches = new WeakSet<Error>();
+
+/**
+ * 명령을 보낸 직원이 이 브라우저에서 지금 사용 중인 계정이 아니어서 거절된 오류인지 알려 준다. 다른 창에서
+ * 계정을 바꾸거나 로그아웃했는데 이 창이 그 알림을 놓친 경우다. 이 오류가 나면 이 창이 그리던 화면은 더 이상
+ * 현재 계정의 것이 아니므로, 구독자에게 알려(subscribeWorkspace의 onAccountChange) 화면을 닫게 한다.
+ */
+export function isAccountMismatch(error: unknown): boolean {
+  return error instanceof Error && accountMismatches.has(error);
+}
+
+function storageMessage(cause: unknown): string {
   const name = typeof cause === "object" && cause !== null && "name" in cause ? cause.name : "";
   if (name === "QuotaExceededError") {
-    return new Error("브라우저 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.");
+    return "브라우저 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.";
   }
   if (name === "VersionError") {
-    return new Error("더 새로운 버전의 데모 데이터가 있습니다. 앱을 새로고침해 주세요.");
+    return "더 새로운 버전의 데모 데이터가 있습니다. 앱을 새로고침해 주세요.";
   }
   if (name === "SecurityError" || name === "InvalidStateError") {
-    return new Error("이 브라우저에서 사이트 저장소에 접근할 수 없습니다. 사이트 데이터 설정을 확인해 주세요.");
+    return "이 브라우저에서 사이트 저장소에 접근할 수 없습니다. 사이트 데이터 설정을 확인해 주세요.";
   }
   if (name === "NotFoundError") {
-    return new Error("저장된 데모 데이터 구성을 찾을 수 없습니다. 기존 데이터는 유지됩니다. 다른 브라우저 프로필에서 데모를 열 수 있습니다.");
+    return "저장된 데모 데이터 구성을 찾을 수 없습니다. 기존 데이터는 유지됩니다. 다른 브라우저 프로필에서 데모를 열 수 있습니다.";
   }
-  return new Error("데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.");
+  return "데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.";
 }
 
 function putInitialActivity(tx: IDBTransaction, seededAt: string, staff: StoredEmployee[]) {
@@ -109,26 +139,31 @@ function migrateShortcuts(configuration: Configuration): Configuration {
   return { ...configuration, roles, shortcuts: configuration.shortcuts ?? emptyShortcuts() };
 }
 
-function migrateStoredActivity(tx: IDBTransaction, fail: (cause: unknown) => void) {
+function migrateStoredActivity(tx: IDBTransaction, fail: (cause: unknown) => void, oldVersion: number) {
   const store = tx.objectStore("activity");
   const config = tx.objectStore("configuration").get("workspace");
   const employees = tx.objectStore("employees").getAll() as IDBRequest<StoredEmployee[]>;
   const previous = store.get("workspace");
   previous.onsuccess = () => {
     try {
+      if (oldVersion < 6) reconcileTaskProgress(previous.result?.value);
       const data = storedActivity(previous.result?.value);
       validateData(config.result, employees.result);
-      const demoDate = seoulDate(new Date(config.result.seededAt));
-      if (data.workLogs === undefined) {
-        const ids = new Set(employees.result.map(person => person.id));
-        data.workLogs = seedWorkLogs(demoDate).filter(log => ids.has(log.authorId));
+      // 일지·월간 일정·초기 알림·바로가기 권한은 v5까지의 이관에서 한 번만 보강한다. v5에서 올라올 때 다시
+      // 실행하면 관리자가 그 뒤에 직접 회수한 권한을 되살리므로, v5→v6은 업무 진행률만 맞춘다.
+      if (oldVersion < 5) {
+        const demoDate = seoulDate(new Date(config.result.seededAt));
+        if (data.workLogs === undefined) {
+          const ids = new Set(employees.result.map(person => person.id));
+          data.workLogs = seedWorkLogs(demoDate).filter(log => ids.has(log.authorId));
+        }
+        if (data.events.some(item => item.id === "event-company-demo")) {
+          const existing = new Set(data.events.map(item => item.id));
+          data.events.push(...monthlySeedEvents(demoDate).filter(item => !existing.has(item.id)));
+        }
+        addSeedNotifications(data, employees.result);
+        tx.objectStore("configuration").put(migrateShortcuts(config.result));
       }
-      if (data.events.some(item => item.id === "event-company-demo")) {
-        const existing = new Set(data.events.map(item => item.id));
-        data.events.push(...monthlySeedEvents(demoDate).filter(item => !existing.has(item.id)));
-      }
-      addSeedNotifications(data, employees.result);
-      tx.objectStore("configuration").put(migrateShortcuts(config.result));
       store.put({ id: "workspace", value: data });
     } catch (cause) {
       fail(cause);
@@ -168,7 +203,7 @@ function openDatabase(existingOnly = false): Promise<IDBDatabase> {
         if (event.oldVersion < 3) db.createObjectStore(BLOBS, { keyPath: "id" });
         // 기존 업무·메시지·첨부·세션을 보존하면서 구버전에서 누락된 시연 데이터만 보강한다.
         if (event.oldVersion >= 2) {
-          migrateStoredActivity(tx, fail);
+          migrateStoredActivity(tx, fail, event.oldVersion);
           return;
         }
         db.createObjectStore("activity", { keyPath: "id" });
@@ -280,6 +315,9 @@ async function withStoredWorkspace<T>(
       tx.onabort = () => reject(commandError ?? storageError(tx.error));
     });
   } catch (cause) {
+    // 계정 확인은 모두 이 트랜잭션 안에서 하므로, 어느 명령이 거절되든 여기서 한 번 알린다. 호출한 화면이
+    // 거절을 받기 전에 구독자가 먼저 화면을 닫는다.
+    if (isAccountMismatch(cause)) window.dispatchEvent(new Event(ACCOUNT));
     throw cause instanceof DOMException ? storageError(cause) : cause;
   } finally {
     db.close();
@@ -337,7 +375,9 @@ function activeEmployee(data: DemoData): StoredEmployee | null {
 function requireActor(data: DemoData, actorId: string): StoredEmployee {
   const actor = activeEmployee(data);
   if (!actor || actor.id !== actorId) {
-    throw new Error("사용 중인 계정이 변경되었습니다. 현재 계정을 확인하고 다시 시도해 주세요.");
+    const error = new Error("사용 중인 계정이 변경되었습니다. 현재 계정을 확인하고 다시 시도해 주세요.");
+    accountMismatches.add(error);
+    throw error;
   }
   return actor;
 }
@@ -352,15 +392,34 @@ function publishChange() {
   }
 }
 
-export function subscribeWorkspace(listener: () => void): () => void {
+/**
+ * 이 창의 화면을 저장된 최신 내용으로 다시 읽게 한다. 저장이 거절된 뒤처럼 다른 창의 변경 알림을
+ * 놓쳤을 수 있을 때 쓴다. 저장한 것이 없으므로 다른 창에는 알리지 않는다.
+ * 확인용 재조회이므로 읽지 못해도 화면을 바꾸지 않는다(subscribeWorkspace의 onRefresh).
+ */
+export function refreshWorkspace(): void {
+  window.dispatchEvent(new Event(REFRESH));
+}
+/**
+ * listener는 저장된 내용이 바뀌었을 때(이 창·다른 창의 저장, 창 복귀), onRefresh는 화면이 확인용 재조회를
+ * 요청했을 때, onAccountChange는 명령이 계정 불일치로 거절되었을 때(isAccountMismatch) 불린다.
+ * 뒤의 둘을 주지 않으면 listener와 같게 다룬다.
+ */
+export function subscribeWorkspace(
+  listener: () => void, onRefresh: () => void = listener, onAccountChange: () => void = listener,
+): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === SESSION || event.key === REVISION) listener();
   };
   window.addEventListener(CHANGE, listener);
+  window.addEventListener(REFRESH, onRefresh);
+  window.addEventListener(ACCOUNT, onAccountChange);
   window.addEventListener("storage", onStorage);
   window.addEventListener("focus", listener);
   return () => {
     window.removeEventListener(CHANGE, listener);
+    window.removeEventListener(REFRESH, onRefresh);
+    window.removeEventListener(ACCOUNT, onAccountChange);
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("focus", listener);
   };
@@ -574,8 +633,12 @@ export function createTask(actorId: string, input: CreateTaskInput): Promise<str
   return changeActivity(actorId, context => addTask(context, input));
 }
 
-export function updateTaskProgress(actorId: string, taskId: string, input: TaskProgressInput): Promise<void> {
-  return changeActivity(actorId, context => changeTaskProgress(context, taskId, input));
+export function updateTaskStatus(actorId: string, taskId: string, input: TaskStatusInput): Promise<void> {
+  return changeActivity(actorId, context => changeTaskStatus(context, taskId, input));
+}
+
+export function updateTaskChecklist(actorId: string, taskId: string, change: ChecklistChange): Promise<void> {
+  return changeActivity(actorId, context => changeTaskChecklist(context, taskId, change));
 }
 
 export function createWorkLog(actorId: string, input: CreateWorkLogInput): Promise<string> {

@@ -1,6 +1,6 @@
 import type { ActivityData } from "./activity";
 import { isCalendarDate } from "./calendar";
-import { TASK_PRIORITIES, TASK_STATUSES } from "./task-types";
+import { TASK_PRIORITIES, TASK_STATUSES, checklistProgress } from "./task-types";
 
 type Row = Record<string, unknown>;
 
@@ -50,7 +50,8 @@ function task(row: Row) {
     && id(row.assignedDepartmentId) && instant(row.createdAt) && instant(row.updatedAt) && date(row.dueDate)
     && TASK_STATUSES.some(status => status === row.status) && TASK_PRIORITIES.some(priority => priority === row.priority)
     && typeof row.progress === "number" && Number.isInteger(row.progress) && row.progress >= 0 && row.progress <= 100
-    && (row.status !== "대기" || row.progress === 0) && (row.status !== "완료" || row.progress === 100)
+    && optional(row.checklist, items => records(items, item => string(item.text) && typeof item.done === "boolean")
+      && row.progress === checklistProgress(items as { done: boolean }[]))
     && optional(row.sourceMessageId, id);
 }
 
@@ -63,6 +64,22 @@ function event(row: Row) {
 
 function notification(row: Row) {
   return id(row.recipientId) && instant(row.createdAt) && (row.checkedAt === null || instant(row.checkedAt));
+}
+
+/**
+ * 체크리스트를 모르는 이전 버전 탭이 같은 저장소에 수동 진행률을 덮어쓴 기록을 버전 전환 때 한 번 맞춘다.
+ * 체크 항목이 있으면 항목이 기준이므로 비율을 다시 계산하고, 항목 없이 수동 값만 남은 업무는
+ * 그 값을 지우지 않고 ‘이전 진행률’로 남긴다.
+ */
+export function reconcileTaskProgress(value: unknown): void {
+  if (!object(value) || !Array.isArray(value.tasks)) return;
+  for (const row of value.tasks) {
+    if (!object(row) || !Array.isArray(row.checklist)) continue;
+    if (!row.checklist.every(item => object(item) && typeof item.done === "boolean")) continue;
+    const items = row.checklist as { done: boolean }[];
+    if (items.length) row.progress = checklistProgress(items);
+    else if (typeof row.progress === "number" && row.progress > 0) delete row.checklist;
+  }
 }
 
 export function storedActivity(value: unknown): ActivityData {

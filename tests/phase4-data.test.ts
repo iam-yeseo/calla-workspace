@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activityForAccount, type ActivityData } from '../lib/activity';
+import { activityForAccount, seoulDate, sortTasksByDue, type ActivityData } from '../lib/activity';
 import {
   createTask, createWorkLog, deleteMessage, ensureDirectConversation, loadWorkspace, readAttachment,
-  resetDemo, resolveTaskSource, sendMessage, signIn, signOut, updateEmployee, updateTaskProgress,
+  resetDemo, resolveTaskSource, sendMessage, signIn, signOut, updateEmployee, updateTaskChecklist, updateTaskStatus,
   updateWorkLog, type WorkspaceSnapshot,
 } from '../lib/workspace';
 import phase1 from './fixtures/phase1-workspace.json';
@@ -80,7 +80,8 @@ test('비공개 DM 참여자와 업무 담당자의 권한을 각각 검사하�
   const participant = await signIn(colleague);
   assert.ok(participant.activity.messages.some(row => row.id === message));
   assert.ok(!participant.activity.tasks.some(row => row.id === id));
-  await assert.rejects(updateTaskProgress(colleague, id, { status: '완료', progress: 100, expectedUpdatedAt: requested.updatedAt }));
+  await assert.rejects(updateTaskStatus(colleague, id, { status: '완료', expectedUpdatedAt: requested.updatedAt }));
+  await assert.rejects(updateTaskChecklist(colleague, id, { type: 'add', itemId: crypto.randomUUID(), text: '참여자가 넣은 항목' }));
 
   const recipient = await signIn(tech);
   assert.equal(findTask(recipient, id).source, null);
@@ -109,27 +110,24 @@ test('비공개 DM 참여자와 업무 담당자의 권한을 각각 검사하�
   assert.equal(findTask(await signIn(tech), id).body, input.body);
 });
 
-test('업무 상태는 담당자만 변경하며 서울 날짜 경계·정수 진행률·동시 편집을 검증한다', async () => {
+test('업무 상태는 담당자만 변경하며 서울 날짜 경계·동시 편집을 검증하고 진행률을 건드리지 않는다', async () => {
   const { database } = mockBrowser();
   const requester = await signIn(sales);
-  const id = await createTask(sales, request({ dueDate: '2027-02-28' }));
+  const id = await createTask(sales, request({ dueDate: '2027-02-28', checklist: ['입력 확인', '출력 확인'] }));
   const created = findTask(await loadWorkspace(), id);
   assert.equal(created.status, '대기');
   assert.equal(created.progress, 0);
-  await assert.rejects(updateTaskProgress(sales, id, { status: '진행 중', progress: 10, expectedUpdatedAt: created.updatedAt }));
+  await assert.rejects(updateTaskStatus(sales, id, { status: '진행 중', expectedUpdatedAt: created.updatedAt }));
   await signIn(tech);
-  for (const progress of [-1, 101, 4.2, NaN]) {
-    await assert.rejects(updateTaskProgress(tech, id, { status: '검토', progress, expectedUpdatedAt: created.updatedAt }));
-  }
-  await assert.rejects(updateTaskProgress(tech, id, { status: '지연' as never, progress: 5, expectedUpdatedAt: created.updatedAt }));
+  await assert.rejects(updateTaskStatus(tech, id, { status: '지연' as never, expectedUpdatedAt: created.updatedAt }));
   assert.equal(findTask(await loadWorkspace(), id).updatedAt, created.updatedAt);
   const concurrent = await Promise.allSettled([
-    updateTaskProgress(tech, id, { status: '진행 중', progress: 38, expectedUpdatedAt: created.updatedAt }),
-    updateTaskProgress(tech, id, { status: '검토', progress: 74, expectedUpdatedAt: created.updatedAt }),
+    updateTaskStatus(tech, id, { status: '진행 중', expectedUpdatedAt: created.updatedAt }),
+    updateTaskStatus(tech, id, { status: '검토', expectedUpdatedAt: created.updatedAt }),
   ]);
   assert.deepEqual(concurrent.map(result => result.status).sort(), ['fulfilled', 'rejected']);
   let row = findTask(await loadWorkspace(), id);
-  assert.ok(row.progress === 38 || row.progress === 74);
+  assert.ok(row.status === '진행 중' || row.status === '검토');
   const raw = await savedActivity(database);
   function overdue(before: ActivityData, instant: string) {
     const result = activityForAccount(before, requester.current, requester.employees, requester.departments, new Date(instant));
@@ -137,20 +135,230 @@ test('업무 상태는 담당자만 변경하며 서울 날짜 경계·정수 �
   }
   assert.equal(overdue(raw, '2027-02-28T14:59:59.999Z'), false);
   assert.equal(overdue(raw, '2027-02-28T15:00:00Z'), true);
-  for (const [status, progress] of [['진행 중', 0], ['검토', 100]] as const) {
-    await updateTaskProgress(tech, id, { status, progress, expectedUpdatedAt: row.updatedAt });
-    row = findTask(await loadWorkspace(), id);
-    assert.equal(row.status, status);
-    assert.equal(row.progress, progress);
-  }
-  await updateTaskProgress(tech, id, { status: '대기', progress: 89, expectedUpdatedAt: row.updatedAt });
+
+  // 체크 항목을 모두 끝내도 상태는 그대로이고, 상태를 바꿔도 진행률은 그대로다.
+  for (const item of row.checklist) await updateTaskChecklist(tech, id, { type: 'toggle', itemId: item.id, done: true });
   row = findTask(await loadWorkspace(), id);
-  assert.equal(row.progress, 0);
-  await updateTaskProgress(tech, id, { status: '완료', progress: 12, expectedUpdatedAt: row.updatedAt });
+  assert.equal(row.progress, 100);
+  assert.notEqual(row.status, '완료');
+  await updateTaskStatus(tech, id, { status: '대기', expectedUpdatedAt: row.updatedAt });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.status, row.progress], ['대기', 100]);
+  await updateTaskStatus(tech, id, { status: '완료', expectedUpdatedAt: row.updatedAt });
   assert.equal(overdue(await savedActivity(database), '2027-03-01T15:00:00Z'), false);
+  row = findTask(await loadWorkspace(), id);
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: row.checklist[0].id, done: false });
   const result = findTask(await signIn(sales), id);
-  assert.equal(result.status, '완료');
-  assert.equal(result.progress, 100);
+  assert.deepEqual([result.status, result.progress], ['완료', 50]);
+});
+
+test('체크리스트 진행률은 담당자의 체크로만 계산하고 요청자는 읽기만 한다', async () => {
+  const { database } = mockBrowser();
+  await signIn(sales);
+  const requestId = crypto.randomUUID();
+  const input = request({ requestId, title: '현장 무선 마이크 4대 점검', checklist: ['수량 확인', ' 주파수 설정 ', '', '현장 테스트'] });
+  const id = await createTask(sales, input);
+  assert.equal(await createTask(sales, input), id, '같은 요청을 다시 보내도 한 건만 만든다');
+  let row = findTask(await loadWorkspace(), id);
+  assert.deepEqual(row.checklist.map(item => [item.text, item.done]), [['수량 확인', false], ['주파수 설정', false], ['현장 테스트', false]]);
+  assert.deepEqual([row.progress, row.legacyProgress], [0, null]);
+  const [count, frequency, site] = row.checklist.map(item => item.id);
+  for (const change of [
+    { type: 'toggle', itemId: count, done: true }, { type: 'add', itemId: crypto.randomUUID(), text: '요청자가 추가' },
+    { type: 'edit', itemId: count, text: '요청자가 수정', expectedText: '수량 확인' }, { type: 'remove', itemId: count, expectedText: '수량 확인' },
+  ] as const) await assert.rejects(updateTaskChecklist(sales, id, change));
+  assert.equal(findTask(await loadWorkspace(), id).updatedAt, row.updatedAt);
+
+  await signIn(tech);
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: count, done: true });
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: frequency, done: true });
+  assert.equal(findTask(await signIn(sales), id).progress, 67);
+  await signIn(tech);
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: frequency, done: false });
+  row = findTask(await loadWorkspace(), id);
+  assert.equal(row.progress, 33);
+  assert.equal(row.status, '대기');
+
+  // 같은 항목 추가를 다시 보내도 한 번만 들어간다.
+  const added = crypto.randomUUID();
+  await updateTaskChecklist(tech, id, { type: 'add', itemId: added, text: '  예비 배터리 확인 ' });
+  await updateTaskChecklist(tech, id, { type: 'add', itemId: added, text: '예비 배터리 확인' });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual(row.checklist.map(item => item.text), ['수량 확인', '주파수 설정', '현장 테스트', '예비 배터리 확인']);
+  assert.equal(row.progress, 25);
+  // 두 창에서 같은 항목을 고치면 먼저 저장한 문구를 나중 창의 오래된 초안이 덮어쓰지 못한다.
+  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
+  await assert.rejects(
+    updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 송신 테스트', expectedText: '현장 테스트' }),
+    /다른 창에서 이 항목이 수정되었습니다/);
+  // 같은 저장을 다시 보내는 재시도는 충돌이 아니다.
+  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: added, expectedText: '예비 배터리 확인' });
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: added, expectedText: '예비 배터리 확인' });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual(row.checklist.map(item => item.text), ['수량 확인', '주파수 설정', '현장 수신 테스트']);
+  assert.equal(row.progress, 33);
+  await assert.rejects(updateTaskChecklist(tech, id, { type: 'toggle', itemId: added, done: true }));
+  for (const text of ['   ', '가'.repeat(81)]) {
+    await assert.rejects(updateTaskChecklist(tech, id, { type: 'add', itemId: crypto.randomUUID(), text }));
+  }
+  for (const itemId of [frequency, site]) await updateTaskChecklist(tech, id, { type: 'toggle', itemId, done: true });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.progress, row.status], [100, '대기']);
+  for (const item of row.checklist) await updateTaskChecklist(tech, id, { type: 'remove', itemId: item.id, expectedText: item.text });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.checklist.length, row.progress, row.legacyProgress], [0, 0, null]);
+  const stored = (await savedActivity(database)).tasks.find(task => task.id === id)!;
+  assert.deepEqual([stored.checklist, stored.progress], [[], 0]);
+  await assert.rejects(createTask(sales, request({ checklist: Array.from({ length: 21 }, (_, index) => '항목 ' + index) })));
+});
+
+test('체크 항목이 남은 업무는 남은 개수를 확인해야 완료하고, 다른 창에서 문구가 바뀐 항목은 최신 문구를 확인해야 삭제한다', async () => {
+  mockBrowser();
+  await signIn(sales);
+  const id = await createTask(sales, request({ title: '무선 마이크 출고 준비', checklist: ['수량 확인', '주파수 설정', '현장 테스트'] }));
+  const bare = await createTask(sales, request({ title: '체크 항목 없는 요청' }));
+  await signIn(tech);
+  let row = findTask(await loadWorkspace(), id);
+  const [count, frequency, site] = row.checklist.map(item => item.id);
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: count, done: true });
+  row = findTask(await loadWorkspace(), id);
+
+  // 남은 개수를 확인하지 않았거나 다른 개수를 확인한 완료는 저장하지 않는다.
+  const complete = (confirmedRemaining?: number) =>
+    updateTaskStatus(tech, id, { status: '완료', expectedUpdatedAt: row.updatedAt, confirmedRemaining });
+  await assert.rejects(complete(), /체크하지 않은 항목이 2개 남아 있습니다/);
+  await assert.rejects(complete(1), /체크하지 않은 항목이 2개 남아 있습니다/);
+  assert.deepEqual([findTask(await loadWorkspace(), id).status, findTask(await loadWorkspace(), id).updatedAt], ['대기', row.updatedAt]);
+  // 다른 상태로 바꿀 때는 확인이 필요 없다.
+  await updateTaskStatus(tech, id, { status: '진행 중', expectedUpdatedAt: row.updatedAt });
+  row = findTask(await loadWorkspace(), id);
+  await complete(2);
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.status, row.progress], ['완료', 33], '완료해도 진행률은 체크한 비율 그대로다');
+  // 이미 완료한 업무를 다시 저장하거나 되돌릴 때는 묻지 않는다.
+  await updateTaskStatus(tech, id, { status: '검토', expectedUpdatedAt: row.updatedAt });
+  row = findTask(await loadWorkspace(), id);
+  for (const itemId of [frequency, site]) await updateTaskChecklist(tech, id, { type: 'toggle', itemId, done: true });
+  row = findTask(await loadWorkspace(), id);
+  // 남은 개수를 확인해 보냈는데 그 사이 모두 체크되었다면, 확인한 내용과 달라졌으므로 저장하지 않는다.
+  await assert.rejects(complete(1), /지금은 남은 항목이 없습니다/);
+  assert.deepEqual([findTask(await loadWorkspace(), id).status, findTask(await loadWorkspace(), id).updatedAt], ['검토', row.updatedAt]);
+  await complete();
+  // 항목이 없는 업무는 바로 완료한다.
+  const plain = findTask(await loadWorkspace(), bare);
+  await updateTaskStatus(tech, bare, { status: '완료', expectedUpdatedAt: plain.updatedAt });
+  assert.equal(findTask(await loadWorkspace(), bare).status, '완료');
+
+  // 삭제를 누를 때 보던 문구가 저장된 문구와 다르면 지우지 않는다.
+  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
+  await assert.rejects(
+    updateTaskChecklist(tech, id, { type: 'remove', itemId: site, expectedText: '현장 테스트' }),
+    /다른 창에서 이 항목이 수정되었습니다/);
+  assert.equal(findTask(await loadWorkspace(), id).checklist.length, 3);
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: site, expectedText: '현장 수신 테스트' });
+  // 이미 지워진 항목의 삭제를 다시 보내는 것은 충돌이 아니다. 체크·해제는 마지막 저장이 적용된다.
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: site, expectedText: '현장 테스트' });
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: count, done: false });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.checklist.map(item => item.text), row.progress, row.status], [['수량 확인', '주파수 설정'], 50, '완료']);
+});
+
+test('체크리스트 이전에 저장한 진행률은 이전 값으로 구분해 보여주고 첫 항목부터 새 기준으로 계산한다', async () => {
+  const { database } = mockBrowser();
+  const view = await signIn(sales);
+  const legacy = findTask(view, 'task-sales-quote');
+  assert.deepEqual([legacy.progress, legacy.legacyProgress, legacy.checklist.length], [65, 65, 0]);
+  await updateTaskStatus(sales, legacy.id, { status: '검토', expectedUpdatedAt: legacy.updatedAt });
+  let row = findTask(await loadWorkspace(), legacy.id);
+  assert.deepEqual([row.status, row.progress, row.legacyProgress], ['검토', 65, 65]);
+  assert.ok(!('checklist' in (await savedActivity(database)).tasks.find(task => task.id === legacy.id)!));
+  const itemId = crypto.randomUUID();
+  await updateTaskChecklist(sales, legacy.id, { type: 'add', itemId, text: '견적 항목 정리' });
+  row = findTask(await loadWorkspace(), legacy.id);
+  assert.deepEqual([row.progress, row.legacyProgress], [0, null]);
+  await updateTaskChecklist(sales, legacy.id, { type: 'toggle', itemId, done: true });
+  assert.equal(findTask(await loadWorkspace(), legacy.id).progress, 100);
+});
+
+/** 지금 저장소를 체크리스트 도입 직후 버전(v5)으로 되돌려, 이전 버전 탭이 함께 쓰던 상태를 만든다. */
+async function reopenAsV5(factory: IDBFactory, change: (data: ActivityData, configuration: { roles: { id: string; grants: { permission: string }[] }[] }) => void) {
+  const names = ['configuration', 'employees', 'activity', 'attachmentBlobs'];
+  const rows = await new Promise<unknown[][]>((resolve, reject) => {
+    const open = factory.open('work-os-demo');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(names, 'readonly');
+      const reads = names.map(name => tx.objectStore(name).getAll());
+      tx.oncomplete = () => { db.close(); resolve(reads.map(read => read.result)); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+  change((rows[2][0] as { value: ActivityData }).value, rows[0][0] as Parameters<typeof change>[1]);
+  await new Promise<void>((resolve, reject) => {
+    const remove = factory.deleteDatabase('work-os-demo');
+    remove.onerror = () => reject(remove.error);
+    remove.onsuccess = () => resolve();
+  });
+  await new Promise<void>((resolve, reject) => {
+    const open = factory.open('work-os-demo', 5);
+    open.onupgradeneeded = () => names.forEach((name, index) => {
+      const store = open.result.createObjectStore(name, { keyPath: 'id' });
+      rows[index].forEach(row => store.add(row));
+    });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => { open.result.close(); resolve(); };
+  });
+}
+
+test('v5→v6 전환은 이전 버전 탭이 덮어쓴 수동 진행률을 바로잡고 이후 이전 버전의 쓰기를 막는다', async () => {
+  const { database } = mockBrowser();
+  await signIn(sales);
+  const checked = await createTask(sales, request({ title: '체크 항목이 있는 업무', assigneeId: sales, assignedDepartmentId: 'sales', checklist: ['가', '나', '다'] }));
+  const empty = await createTask(sales, request({ title: '체크 항목이 없는 업무', assigneeId: sales, assignedDepartmentId: 'sales' }));
+  const first = findTask(await loadWorkspace(), checked).checklist[0].id;
+  await updateTaskChecklist(sales, checked, { type: 'toggle', itemId: first, done: true });
+  const before = await savedActivity(database);
+
+  // 이전 버전 탭은 체크리스트를 모른 채 같은 업무에 수동 진행률을 저장한다.
+  // 관리자는 v5에서 시스템 관리자 역할의 ‘외부 바로가기 관리’ 권한만 직접 회수해 두었다.
+  await reopenAsV5(database, (data, configuration) => {
+    data.tasks.find(task => task.id === checked)!.progress = 50;
+    Object.assign(data.tasks.find(task => task.id === empty)!, { progress: 40, status: '진행 중' });
+    const role = configuration.roles.find(item => item.id === 'admin')!;
+    assert.ok(role.grants.some(grant => grant.permission === 'shortcuts.manage'));
+    role.grants = role.grants.filter(grant => grant.permission !== 'shortcuts.manage');
+  });
+  const view = await loadWorkspace();
+  assert.equal(view.current?.id, sales, '전환 뒤에도 로그인한 계정을 유지한다');
+  let row = findTask(view, checked);
+  assert.deepEqual([row.progress, row.legacyProgress, row.checklist.length], [33, null, 3], '체크 항목이 있으면 항목 기준으로 다시 계산한다');
+  row = findTask(view, empty);
+  assert.deepEqual([row.progress, row.legacyProgress, row.status], [40, 40, '진행 중'], '항목 없이 남은 수동 값은 이전 진행률로 보존한다');
+  row = findTask(view, 'task-sales-quote');
+  assert.deepEqual([row.progress, row.legacyProgress], [65, 65], '기존 수동 기록은 그대로다');
+  const after = await savedActivity(database);
+  assert.ok(!('checklist' in after.tasks.find(task => task.id === empty)!));
+  assert.equal(after.tasks.length, before.tasks.length);
+  assert.deepEqual(after.messages, before.messages);
+  // v5→v6은 업무 진행률만 맞춘다. 일정·알림을 다시 보강하지 않고 역할 설정도 건드리지 않는다.
+  assert.deepEqual(after.events, before.events);
+  assert.deepEqual([after.taskNotifications, after.messageNotifications], [before.taskNotifications, before.messageNotifications]);
+
+  // 전환한 뒤에는 이전 버전(v5)으로 저장소를 열 수 없어 같은 불일치가 다시 생기지 않는다.
+  const stale = await new Promise<DOMException | null>(resolve => {
+    const open = database.open('work-os-demo', 5);
+    open.onerror = () => resolve(open.error);
+    open.onsuccess = () => { open.result.close(); resolve(null); };
+  });
+  assert.equal(stale?.name, 'VersionError');
+  await updateTaskChecklist(sales, checked, { type: 'toggle', itemId: first, done: false });
+  assert.equal(findTask(await loadWorkspace(), checked).progress, 0);
+  const manager = await signIn(admin);
+  assert.ok(!manager.capabilities.includes('shortcuts.manage'), '회수한 권한은 전환 뒤에도 회수된 상태다');
+  for (const kept of ['employees.manage', 'permissions.manage', 'workspace.reset'] as const) assert.ok(manager.capabilities.includes(kept));
+  assert.equal((await loadWorkspace()).capabilities.includes('shortcuts.manage'), false, '다시 열어도 되살아나지 않는다');
 });
 
 test('요청 검증은 저장 시점의 마감일·소속·활성 상태와 대화 접근권을 반영하고 기존 배정은 보존한다', async () => {
@@ -176,14 +384,14 @@ test('요청 검증은 저장 시점의 마감일·소속·활성 상태와 대�
   await assert.rejects(createTask(sales, request({ assignedDepartmentId: 'management', source })));
   const assigned = findTask(await signIn(tech), id);
   assert.equal(assigned.assignedDepartmentId, 'tech');
-  await updateTaskProgress(tech, id, { status: '검토', progress: 60, expectedUpdatedAt: assigned.updatedAt });
+  await updateTaskStatus(tech, id, { status: '검토', expectedUpdatedAt: assigned.updatedAt });
   await signIn(admin);
   await updateEmployee(admin, tech, { ...find(tech), departmentId: 'management', active: false });
   await signIn(sales);
   await assert.rejects(createTask(sales, request({ assignedDepartmentId: 'management' })));
   const stillAssigned = findTask(await loadWorkspace(), id);
   assert.equal(stillAssigned.assigneeId, tech);
-  assert.equal(stillAssigned.progress, 60);
+  assert.equal(stillAssigned.status, '검토');
   await assert.rejects(signIn(tech));
   await signOut();
   await assert.rejects(createTask(sales, request()));
@@ -305,7 +513,7 @@ test('v3→v4 이관은 기존 세션·업무·첨부·메시지 알림을 보�
   assert.equal(upgraded.current?.extension, '6551');
   const oldTask = findTask(upgraded, 'saved-task');
   assert.equal(oldTask.status, '검토');
-  assert.equal(oldTask.progress, 90);
+  assert.deepEqual([oldTask.progress, oldTask.legacyProgress, oldTask.checklist.length], [90, 90, 0]);
   assert.equal(oldTask.priority, '긴급');
   assert.deepEqual(oldTask.source, { messageId: 'saved-message', conversationId: 'saved-dm' });
   assert.deepEqual((await savedActivity(database)).messageNotifications, activity.messageNotifications);
@@ -317,7 +525,8 @@ test('v3→v4 이관은 기존 세션·업무·첨부·메시지 알림을 보�
   assert.deepEqual((await loadWorkspace()).activity.workLogs, upgraded.activity.workLogs);
 
   const assigned = await signIn(tech);
-  await updateTaskProgress(tech, oldTask.id, { status: '완료', progress: 100, expectedUpdatedAt: findTask(assigned, oldTask.id).updatedAt });
+  await updateTaskStatus(tech, oldTask.id, { status: '완료', expectedUpdatedAt: findTask(assigned, oldTask.id).updatedAt });
+  assert.deepEqual([findTask(await loadWorkspace(), oldTask.id).status, findTask(await loadWorkspace(), oldTask.id).legacyProgress], ['완료', 90]);
   await signIn(sales);
   const created = await createTask(sales, request());
   const journal = await createWorkLog(sales, logInput());
@@ -333,4 +542,22 @@ test('v3→v4 이관은 기존 세션·업무·첨부·메시지 알림을 보�
   assert.ok(!persisted.taskNotifications?.some(row => row.taskId === created));
   assert.ok(!persisted.messageNotifications?.some(row => row.id === 'saved-notice'));
   await assert.rejects(readAttachment(sales, 'saved-message', 'saved-file'));
+});
+
+test('홈의 내 업무는 미완료만 세고 기한 지남 → 오늘 마감 → 이후 마감 → 완료 순으로 둔다', async () => {
+  mockBrowser();
+  const view = await signIn(sales);
+  const today = seoulDate(new Date());
+  const mine = view.activity.tasks.filter(task => task.assigneeId === sales);
+  const open = mine.filter(task => task.status !== '완료');
+  assert.deepEqual([mine.length, open.length, view.activity.counts.open], [5, 4, 4]);
+  const group = (task: typeof mine[number]) => task.status === '완료' ? 3 : task.dueDate < today ? 0 : task.dueDate === today ? 1 : 2;
+  const groups = sortTasksByDue(mine, today).map(group);
+  assert.deepEqual(groups, [0, 1, 2, 2, 3]);
+  const later = sortTasksByDue(mine, today).filter(task => group(task) === 2).map(task => task.dueDate);
+  assert.deepEqual(later, [...later].sort());
+  // 날짜 기준은 서울이다. UTC로는 아직 전날이어도 서울 자정이 지나면 기한이 지난 업무가 된다.
+  const rows = [{ status: '진행 중' as const, dueDate: '2027-03-01', updatedAt: '2027-02-01T00:00:00Z' },
+    { status: '진행 중' as const, dueDate: '2027-02-28', updatedAt: '2027-02-01T00:00:00Z' }];
+  assert.deepEqual(sortTasksByDue(rows, seoulDate(new Date('2027-02-28T15:00:00Z'))).map(row => row.dueDate), ['2027-02-28', '2027-03-01']);
 });

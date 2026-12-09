@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, List, MapPin } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, List, X } from "lucide-react";
 import { seoulDate, type VisibleEvent } from "../lib/activity";
 import { calendarDayEvents, calendarMonthDays, isCalendarDate, offsetCalendarDay, shiftCalendarMonth } from "../lib/calendar";
 import type { WorkspaceSnapshot } from "../lib/workspace";
@@ -47,25 +47,39 @@ function dayTime(event:VisibleEvent, day:string) {
   return time.format(start)+" – "+time.format(end);
 }
 
-function EventDetail({event, back, fromHome}: {event:VisibleEvent;back:string;fromHome:boolean}) {
+function EventDetail({event, day, back, fromHome}: {event:VisibleEvent;day:string;back:string;fromHome:boolean}) {
   const title = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const start = new Date(event.startAt), end = new Date(event.endAt);
+  const backLabel = fromHome ? "홈으로 돌아가기" : "캘린더로 돌아가기";
   useEffect(()=>{
-    const frame = requestAnimationFrame(()=>title.current?.focus({preventScroll:true}));
+    const frame = requestAnimationFrame(()=>{
+      title.current?.focus({preventScroll:true});
+      // 본문이 좁아 패널이 달력 아래에 놓인 경우, 열린 상세가 화면 밖에 남지 않게 패널 머리글까지 내린다.
+      const section = panel.current, board = section?.previousElementSibling;
+      if (section && board instanceof HTMLElement && board.offsetHeight > 0
+        && section.offsetTop >= board.offsetTop + board.offsetHeight) section.scrollIntoView({block:"start"});
+    });
     return ()=>cancelAnimationFrame(frame);
   },[event.id]);
-  return <section className="cl-detail" aria-label="일정 상세">
-    <a className="cl-back" href={back}><ArrowLeft size={16} aria-hidden="true"/>{fromHome ? "홈으로 돌아가기" : "캘린더로 돌아가기"}</a>
-    <div className="cl-detail-scope" data-scope={event.scope}><span aria-hidden="true"/>{scopeLabels[event.scope]}</div>
-    <h1 tabIndex={-1} ref={title}>{event.title}</h1>
-    <dl className="cl-facts">
-      <div><dt><Clock3 size={16} aria-hidden="true"/>일시</dt><dd>
-        <time dateTime={event.startAt}>{fullDay.format(start)} {time.format(start)}</time>
-        <span> – </span><time dateTime={event.endAt}>{seoulDate(start)!==seoulDate(end) && fullDay.format(end)+" "}{time.format(end)}</time>
-      </dd></div>
-      <div><dt><MapPin size={16} aria-hidden="true"/>장소</dt><dd>{event.location || "미정"}</dd></div>
-    </dl>
-    <h2>일정 내용</h2><p className="cl-description">{event.description || "등록된 내용이 없습니다."}</p>
+  return <section className="cl-panel cl-detail" aria-label="일정 상세" ref={panel}>
+    <header className="cl-panel-head">
+      <a className="cl-panel-back" href={back} aria-label={backLabel} title={backLabel}><ArrowLeft size={22} aria-hidden="true"/></a>
+      <div><strong>일정 상세</strong><small>{agendaDay.format(dateObject(day))}</small></div>
+      <a className="cl-panel-close" href={back} aria-label={backLabel} title={backLabel}><X size={20} aria-hidden="true"/></a>
+    </header>
+    <div className="cl-detail-body">
+      <div className="cl-detail-scope" data-scope={event.scope}><span aria-hidden="true"/>{scopeLabels[event.scope]}</div>
+      <h2 tabIndex={-1} ref={title}>{event.title}</h2>
+      <dl className="cl-facts">
+        <div><dt>일시</dt><dd>
+          <time dateTime={event.startAt}>{fullDay.format(start)} {time.format(start)}</time>
+          <span> – </span><time dateTime={event.endAt}>{seoulDate(start)!==seoulDate(end) && fullDay.format(end)+" "}{time.format(end)}</time>
+        </dd></div>
+        <div><dt>장소</dt><dd>{event.location || "미정"}</dd></div>
+      </dl>
+      <h3>일정 내용</h3><p className="cl-description">{event.description || "등록된 내용이 없습니다."}</p>
+    </div>
   </section>;
 }
 
@@ -87,6 +101,14 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
   const returnRef = useRef<HTMLDivElement>(null);
   const keyboardHint = useId();
   const query = params.toString();
+  // 날짜를 옮긴 직후, 주소 변경이 화면에 반영되기 전에 원래 주소로 되돌아오면 다시 그릴 계기가 없다.
+  // 주소가 먼저 그려 둔 날짜와 달라지면 그 날짜를 버리고 주소대로 다시 그린다.
+  useEffect(()=>{
+    if (!pendingHash) return;
+    const settle=()=>{ if (window.location.hash!==pendingHash) setPendingHash(""); };
+    window.addEventListener("hashchange",settle);
+    return ()=>window.removeEventListener("hashchange",settle);
+  },[pendingHash]);
   useEffect(()=>{
     if (itemId) { lastDetail.current=itemId; return; }
     const previous = lastDetail.current;
@@ -118,10 +140,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
 
   if (!current) return null;
   if (itemId && !event) return <Unavailable back="#calendar" label="캘린더로 돌아가기"/>;
-  if (event) {
-    const fromHome=params.get("from")==="home";
-    return <EventDetail event={event} back={fromHome ? "#home" : calendarHref(view)} fromHome={fromHome}/>;
-  }
+  const fromHome=Boolean(event) && params.get("from")==="home";
 
   const selectedDate=dateObject(view.day);
   const visible=events.filter(row=>view.types.includes(row.scope));
@@ -133,7 +152,8 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
 
   function latestView() {
     const hash=window.location.hash;
-    return readView(new URLSearchParams(hash.split("?")[1] ?? ""),today);
+    // 날짜 없이 일정 링크로 들어온 경우에도 화면에 보이는 날짜(그 일정의 날짜)를 기준으로 옮긴다.
+    return readView(new URLSearchParams(hash.split("?")[1] ?? ""),fallback);
   }
   function selectDay(day:string, focus:"day"|"agenda"|null = null) {
     if (!isCalendarDate(day)) return;
@@ -175,8 +195,9 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
     lastLink.current={source,eventId:id,scroll:window.scrollY};
   }
 
-  return <div className="cl-workspace" ref={returnRef}>
-    <h1>캘린더</h1>
+  return <div className="cl-page"><div className="cl-workspace" ref={returnRef} data-open={Boolean(event)}>
+    <h1 className="sr-only">캘린더</h1>
+    <div className="cl-board">
     <div className="cl-tools">
       <div className="cl-month-tools">
         <h2 aria-live="polite">{monthLabel.format(selectedDate)}</h2>
@@ -193,7 +214,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
       </div>
     </div>
     <div className="cl-layout">
-      <div className="cl-month" aria-label="월간 캘린더">
+      <div className="cl-month">
         <p id={keyboardHint} className="cl-sr">방향키로 날짜를 이동하고 Page Up과 Page Down으로 월을 바꿀 수 있습니다.</p>
         <div className="cl-grid-frame">
           <table ref={grid} className="cl-grid" aria-label={monthLabel.format(selectedDate)+" 월간 캘린더"} aria-describedby={keyboardHint}>
@@ -215,7 +236,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
                   <div className="cl-events">
                     {items.slice(0,2).map(item=>{
                       const source=day+"-"+item.id;
-                      return <a key={item.id} data-scope={item.scope} data-cl-origin={source} href={calendarHref(view,item.id)}
+                      return <a key={item.id} data-scope={item.scope} data-cl-origin={source} href={calendarHref({...view,day},item.id)}
                         tabIndex={selected?0:-1} title={item.title} aria-label={item.title+" · "+scopeLabels[item.scope]}
                         onClick={()=>remember(source,item.id)}>{item.title}</a>;
                     })}
@@ -229,20 +250,22 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
         </div>
         {!monthHasEvents && <p role="status" className="cl-month-empty">{view.types.length ? "이 달에 표시할 일정이 없습니다." : "표시할 일정 유형을 선택하세요."}</p>}
       </div>
-      <section className="cl-agenda" aria-label="선택한 날짜 일정">
-        <div className="cl-agenda-head">
-          <span><CalendarDays size={15} aria-hidden="true"/>선택한 날짜</span>
-          <div><h2 ref={agenda} tabIndex={-1}>{agendaDay.format(selectedDate)}</h2><small>일정 {daily.length}개</small></div>
-        </div>
-        {daily.length ? <ul className="cl-agenda-list">{daily.map(item=><li key={item.id}>
-          <a data-cl-origin={"agenda-"+item.id} data-scope={item.scope} href={calendarHref(view,item.id)}
-            onClick={()=>remember("agenda-"+item.id,item.id)}>
-            <small className="cl-agenda-time">{dayTime(item,view.day)}</small>
-            <strong>{item.title}</strong>
-            <span className="cl-agenda-meta"><i aria-hidden="true"/>{scopeLabels[item.scope]}{item.location && " · "+item.location}</span>
-          </a>
-        </li>)}</ul> : <div className="cl-agenda-empty"><List size={20} aria-hidden="true"/><p>{view.types.length ? "선택한 날짜에 일정이 없습니다." : "선택한 일정 유형이 없습니다."}</p></div>}
-      </section>
     </div>
-  </div>;
+    </div>
+    {event ? <EventDetail event={event} day={view.day} back={fromHome ? "#home" : calendarHref(view)} fromHome={fromHome}/>
+    : <section className="cl-panel cl-agenda" aria-label="선택한 날짜 일정">
+      <header className="cl-panel-head">
+        <div><h2 ref={agenda} tabIndex={-1}>{agendaDay.format(selectedDate)}</h2>
+          <small>선택한 날짜{view.day===today && " · 오늘"} · <span>일정 {daily.length}개</span></small></div>
+      </header>
+      {daily.length ? <ul className="cl-agenda-list">{daily.map(item=><li key={item.id}>
+        <a data-cl-origin={"agenda-"+item.id} data-scope={item.scope} href={calendarHref(view,item.id)}
+          onClick={()=>remember("agenda-"+item.id,item.id)}>
+          <small className="cl-agenda-time">{dayTime(item,view.day)}</small>
+          <strong>{item.title}</strong>
+          <span className="cl-agenda-meta"><i aria-hidden="true"/>{scopeLabels[item.scope]}{item.location && " · "+item.location}</span>
+        </a>
+      </li>)}</ul> : <div className="cl-agenda-empty"><List size={20} aria-hidden="true"/><p>{view.types.length ? "선택한 날짜에 일정이 없습니다." : "선택한 일정 유형이 없습니다."}</p></div>}
+    </section>}
+  </div></div>;
 }

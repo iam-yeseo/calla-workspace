@@ -11,7 +11,10 @@ import {
   canReadTask,
   canUpdateTaskProgress,
 } from '../lib/permissions';
-import { loadWorkspace, resetDemo, signIn, signOut, updateProfile } from '../lib/workspace';
+import {
+  isAccountMismatch, isStorageFailure, loadWorkspace, resetDemo, signIn, signOut, subscribeWorkspace,
+  updateProfile, updateTaskChecklist,
+} from '../lib/workspace';
 
 const requester = { id: 'requester', active: true, departmentId: 'sales' };
 const assignee = { id: 'assignee', active: true, departmentId: 'tech' };
@@ -150,4 +153,49 @@ test('활성 계정이 비활성화되면 기존 세션의 재접속·수정과 
   await assert.rejects(updateProfile(employeeId, { extension: '707', avatar: 'blue' }));
   await assert.rejects(signIn(employeeId));
   assert.equal((await signIn('emp-sales')).current?.id, 'emp-sales');
+});
+
+test('다른 계정으로 바뀐 뒤의 명령은 계정 불일치로 구분되어 거절되고 구독자에게 알린다', async () => {
+  mockBrowser();
+  const seen = { changed: 0, refresh: 0, account: 0 };
+  const unsubscribe = subscribeWorkspace(() => { seen.changed += 1; }, () => { seen.refresh += 1; }, () => { seen.account += 1; });
+  const rejection = async (pending: Promise<unknown>) => {
+    try { await pending; } catch (error) { return error; }
+    assert.fail('명령이 거절되어야 한다');
+  };
+  try {
+    await signIn('emp-tech');
+    const task = 'task-tech-check';
+    const before = JSON.stringify((await loadWorkspace()).activity.tasks.find(row => row.id === task)?.checklist);
+    assert.ok(before);
+    const add = (actorId: string) => updateTaskChecklist(actorId, task, { type: 'add', itemId: 'item-after-switch', text: '분배기 출력 재확인' });
+
+    // 같은 담당자의 내용 거절(없는 항목 수정)은 계정 불일치가 아니다. 화면을 닫으라고 알리지 않는다.
+    const conflict = await rejection(updateTaskChecklist('emp-tech', task, { type: 'edit', itemId: 'missing-item', text: '수정', expectedText: '이전' }));
+    assert.equal(isAccountMismatch(conflict), false);
+    assert.equal(isStorageFailure(conflict), false);
+    assert.equal(seen.account, 0);
+
+    // 이 업무를 볼 수 없는 직원으로 계정이 바뀐 뒤 이전 직원의 이름으로 보낸 저장은 계정 불일치로 거절된다.
+    await signIn('emp-rental-member');
+    seen.changed = 0;
+    const stale = await rejection(add('emp-tech'));
+    assert.equal(isAccountMismatch(stale), true);
+    assert.equal(isStorageFailure(stale), false);
+    assert.deepEqual(seen, { changed: 0, refresh: 0, account: 1 });
+    // 현재 계정이 권한 없이 보낸 명령은 권한 거절이지 계정 불일치가 아니다.
+    const denied = await rejection(add('emp-rental-member'));
+    assert.equal(isAccountMismatch(denied), false);
+    assert.equal(seen.account, 1);
+    // 로그아웃한 뒤의 명령도 계정 불일치다.
+    await signOut();
+    assert.equal(isAccountMismatch(await rejection(add('emp-tech'))), true);
+    assert.equal(seen.account, 2);
+
+    // 어느 경우에도 저장된 것은 없다.
+    await signIn('emp-tech');
+    assert.equal(JSON.stringify((await loadWorkspace()).activity.tasks.find(row => row.id === task)?.checklist), before);
+  } finally {
+    unsubscribe();
+  }
 });
