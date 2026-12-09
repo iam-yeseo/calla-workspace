@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowLeft, ArrowUpRight, BookOpenText, Check, CheckCheck, ChevronRight, Circle, CircleCheck,
   FilterX, MessageSquare, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X,
@@ -390,6 +390,11 @@ function Person({ name, avatar }: { name?: string; avatar?: string }) {
 function Detail({workspace, task, back, onBack}: {workspace:WorkspaceSnapshot; task:VisibleTask; back:string; onBack:()=>void}) {
   const title = useRef<HTMLHeadingElement>(null);
   const [live, setLive] = useState<ChecklistItem[] | null>(null);
+  // 패널 틀은 업무를 바꿔도 남으므로, 새 업무는 패널 맨 위에서 시작한다.
+  useLayoutEffect(() => {
+    const panel = title.current?.closest(".tk-detail");
+    if (panel) panel.scrollTop = 0;
+  }, [task.id]);
   useEffect(() => {
     const frame = requestAnimationFrame(() => title.current?.focus({preventScroll:true}));
     return () => cancelAnimationFrame(frame);
@@ -403,7 +408,7 @@ function Detail({workspace, task, back, onBack}: {workspace:WorkspaceSnapshot; t
   const shown = live ? { checklist: live, progress: checklistProgress(live), legacyProgress: null } : task;
   const legacy = shown.legacyProgress !== null;
   const complete = !legacy && shown.checklist.length > 0 && shown.progress === 100;
-  return <section className="tk-detail" aria-label="업무 상세">
+  return <>
     <div className="tk-detail-head">
       <a href={back} onClick={onBack} aria-label="업무 목록으로" title="업무 목록으로"><X className="tk-close-icon" size={20}/><ArrowLeft className="tk-mobile-back" size={22}/></a>
       <p><strong>업무 상세</strong><span className="tk-detail-sub">{mine ? `${requester?.name ?? "요청자"} 요청` : `${assignee?.name ?? "담당자"} 담당`}</span></p>
@@ -442,7 +447,7 @@ function Detail({workspace, task, back, onBack}: {workspace:WorkspaceSnapshot; t
       </section>
       {mine && <StatusEditor key={task.id} task={task} actorId={task.assigneeId}/>}
     </div>
-  </section>;
+  </>;
 }
 
 export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSnapshot;itemId?:string;params:URLSearchParams}) {
@@ -575,11 +580,14 @@ export function TasksWorkspace({workspace,itemId,params}: {workspace:WorkspaceSn
           {filtered && <a href={listHref(clearFilters)}>필터 해제</a>}
         </div>}
       </section>
-      {selected && <Detail key={selected.id} workspace={workspace} task={selected} back={back} onBack={()=>{
-        if (returnPoint.current?.taskId !== selected.id) {
-          returnPoint.current = {actorId:actor.id,href:back,origin:back,taskId:selected.id,top:null};
-        }
-      }}/>}
+      {/* 패널 틀은 열려 있는 동안 유지하고, 내용만 업무마다 새로 그린다. 다른 업무를 골라도 패널이 다시 들어오지 않는다. */}
+      {selected && <section className="tk-detail" aria-label="업무 상세">
+        <Detail key={selected.id} workspace={workspace} task={selected} back={back} onBack={()=>{
+          if (returnPoint.current?.taskId !== selected.id) {
+            returnPoint.current = {actorId:actor.id,href:back,origin:back,taskId:selected.id,top:null};
+          }
+        }}/>
+      </section>}
     </div>
   </div>;
 }

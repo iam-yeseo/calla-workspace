@@ -71,7 +71,7 @@ export function NotificationCenter({ workspace, itemId }: { workspace: Workspace
     else days.set(date, [item]);
   }
   return <section className="nc-page" ref={list}>
-    <header><h1>알림 센터</h1><p>미확인 <strong>{uncheckedNotificationCount}</strong>개</p></header>
+    <header><h1 className="mobile-title-dup">알림 센터</h1><p>미확인 <strong>{uncheckedNotificationCount}</strong>개</p></header>
     {Array.from(days, ([date, entries]) => <section className="nc-group" key={date}>
       <h2>{date}</h2>
       <ul>{entries.map(item => {

@@ -26,7 +26,7 @@ function NoticeList({ workspace, canPublish }: { workspace: WorkspaceSnapshot; c
   const { notices } = workspace.activity;
   return <section className="nt-workspace">
     <div className="nt-heading">
-      <h1>전사 공지사항</h1>
+      <h1 className={canPublish ? undefined : "mobile-title-dup"}>전사 공지사항</h1>
       {canPublish && <a className="nt-button nt-primary" href="#notices/new"><Plus size={16} aria-hidden="true" />공지 작성</a>}
     </div>
     {notices.length ? <>

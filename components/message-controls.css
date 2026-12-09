@@ -9,7 +9,7 @@
 .mr-byline, .mr-read, .mr-foot, .mr-quote, .mr-file-info, .mr-tasks button, .mr-reactions button, .mr-thread-link { display: flex; align-items: center; }
 .mr-byline { gap: 7px; min-height: 20px; margin-right: 24px; }
 .mr-byline strong { color: var(--text); font-size: 13px; font-weight: 690; }
-.mr-byline time, .mr-byline small { color: var(--muted); font-size: 11px; }
+.mr-byline time, .mr-byline small { color: var(--muted); font-size: 13px; }
 .mr-row .mr-body, .mr-row .mr-deleted { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.57; }
 .mr-row .mr-body { color: var(--text); font-size: 14px; }
 .mr-row .mr-deleted, .mr-read { color: var(--muted); font-size: 12px; }
@@ -26,7 +26,7 @@
 .mr-file-info span, .mr-file-info small { display: block; }
 .mr-file-info svg, .mr-file-info small { color: var(--muted); }
 .mr-file-info span { font-size: 12px; font-weight: 560; overflow-wrap: anywhere; }
-.mr-file-info small { font-size: 11px; white-space: nowrap; }
+.mr-file-info small { font-size: 12px; white-space: nowrap; }
 .mr-image-state { padding: 10px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .mr-image-state button { color: var(--primary); text-decoration: underline; }
 .mr-row .mr-reactions button, .mr-row .mr-tasks button {
@@ -37,7 +37,7 @@
 .mr-row .mr-tasks button { color: #42559b; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .mr-foot { gap: 12px; flex-wrap: wrap; margin-top: 4px; }
 .mr-row .mr-thread-link { gap: 5px; padding: 2px 0; font-size: 12px; color: var(--primary); font-weight: 630; }
-.mr-read { gap: 4px; font-size: 11px; }
+.mr-read { gap: 4px; font-size: 13px; }
 .mr-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .mr-actions { position: absolute; top: 3px; right: 4px; }
 .mr-actions .mr-more {
@@ -75,7 +75,7 @@
 .mc-file img, .mc-file .mc-file-icon { width: 30px; height: 30px; border-radius: 4px; background: #f5f6fb; object-fit: cover; }
 .mc-file .mc-file-icon { padding: 5px; color: var(--muted); }
 .mc-file > span { min-width: 0; }
-.mc-file strong, .mc-file small { display: block; font-size: 11px; }
+.mc-file strong, .mc-file small { display: block; font-size: 12px; }
 .mc-file strong { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-file small { color: var(--muted); }
 .mc-file button { width: 25px; height: 26px; }
@@ -85,13 +85,13 @@
   padding: 10px 12px 2px; border: 0; background: transparent; color: var(--text); outline: 0; resize: vertical;
   font: inherit; font-size: 14px; line-height: 1.45;
 }
-.mc-composer textarea::placeholder { color: #747e8e; }
+.mc-composer textarea::placeholder { color: var(--color-gray-50); }
 .mc-toolbar, .mc-tools, .mc-send-group { display: flex; align-items: center; gap: 3px; }
 .mc-toolbar { justify-content: space-between; padding: 3px 7px 6px; }
 .mc-tools button { width: 32px; height: 31px; }
 .mc-tools button:hover, .mc-context button:hover, .mc-file button:hover { background: #eff1f6; color: var(--text); }
 .mc-send-group { gap: 9px; }
-.mc-key-hint { color: var(--muted); font-size: 11px; }
+.mc-key-hint { color: var(--muted); font-size: 12px; }
 .mc-composer .mc-send { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 33px; height: 30px; padding: 2px 9px; border-radius: 6px; background: var(--primary); color: white; font-size: 12px; font-weight: 600; }
 .mc-composer .mc-send:disabled { background: #eef0f5; color: #9ca4b1; }
 .mc-composer .mc-error, .mr-row .mc-error, .mr-delete-dialog .mc-error { margin: 5px 0 0; color: #9c3f43; font-size: 12px; }
@@ -101,9 +101,9 @@
 .mc-mention-menu p { padding: 10px; color: var(--muted); font-size: 12px; }
 .mc-mention-list button { display: flex; gap: 7px; align-items: center; width: 100%; text-align: left; min-height: 34px; padding: 3px 7px; border-radius: 5px; }
 .mc-mention-list button:hover, .mc-mention-list button[aria-selected="true"] { background: #edf0fc; }
-.mc-mention-list .ws-avatar { width: 23px; height: 23px; font-size: 11px; }
+.mc-mention-list .ws-avatar { width: 24px; height: 24px; font-size: 12px; }
 .mc-mention-list strong { font-size: 13px; font-weight: 620; }
-.mc-mention-list small { color: var(--muted); font-size: 11px; }
+.mc-mention-list small { color: var(--muted); font-size: 12px; }
 .mc-mention-list small, .ms-people small { overflow-wrap: anywhere; }
 .mc-mention-list strong { flex: none; }
 @media (hover:hover) and (pointer:fine) {

@@ -151,7 +151,7 @@ function ModuleLink({ page, title }: { page: PageId; title?: string }) {
 
 function More({ admin, shortcuts, onProfile, onSwitch, onLogout }: AccountActions & { admin: boolean } & Pick<WorkspaceSnapshot, "shortcuts">) {
   return <section className="ws-more">
-    <h1 className="ws-page-title">더보기</h1>
+    <h1 className="ws-page-title mobile-title-dup">더보기</h1>
     <div className="ws-module-list">
       <ModuleLink page="organization" title="조직도" /><ModuleLink page="directory" /><ModuleLink page="notices" />
       {admin && <ModuleLink page="admin" />}

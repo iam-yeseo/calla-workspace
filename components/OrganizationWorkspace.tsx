@@ -135,7 +135,7 @@ export function OrganizationWorkspace({ workspace, page, departmentId, employeeI
   const hasUnassigned = employees.some(person => !person.departmentId);
   const unknownDepartment = Boolean(departmentId && departmentId !== NO_DEPARTMENT && !departmentNames.has(departmentId));
   return <section className="org-workspace">
-    <h1>{isDirectory ? "직원 목록" : "조직도"}</h1>
+    <h1 className="mobile-title-dup">{isDirectory ? "직원 목록" : "조직도"}</h1>
     <nav className="org-menu" aria-label="조직 하위 메뉴">
       <a href="#organization" aria-current={!isDirectory ? "page" : undefined}><ListTree size={16}/>조직도</a>
       <a href="#directory" aria-current={isDirectory ? "page" : undefined}><ContactRound size={16}/>직원 목록</a>

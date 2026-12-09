@@ -52,11 +52,11 @@
 .cl-today-word { color: var(--color-text-primary); font-weight: 700; font-size: 13px; }
 .cl-events { display: grid; gap: 4px; margin-top: 2px; }
 .cl-workspace .cl-events a {
-  display: block; overflow: hidden; padding: 2px 6px; border-left: 3px solid var(--cl-tone); border-radius: var(--radius-small);
+  display: block; min-height: 24px; overflow: hidden; padding: 2px 6px; border-left: 3px solid var(--cl-tone); border-radius: var(--radius-small);
   color: var(--cl-tone); background: var(--cl-fill); font-size: 13px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap;
 }
 .cl-events a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.cl-workspace .cl-more { justify-self: start; min-height: 22px; padding-inline: 2px; border-radius: var(--radius-small); color: var(--color-text-subtle); font-size: 13px; }
+.cl-workspace .cl-more { justify-self: start; min-height: 24px; padding-inline: 2px; border-radius: var(--radius-small); color: var(--color-text-subtle); font-size: 13px; }
 .cl-more:hover { text-decoration: underline; }
 .cl-day-dots { display: none; }
 .cl-grid .cl-day:focus-visible, .cl-events :is(a,button):focus-visible { outline-offset: -1px; }

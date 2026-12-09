@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CheckCheck, ClipboardCheck, FileText, ImageOff, Link2, ListTree, MessageSquare, MoreHorizontal, PencilLine, Reply, SmilePlus, Trash2 } from "lucide-react";
 import type { VisibleMessage } from "../lib/activity";
 import { isPreviewableImage, REACTION_EMOJIS, type AttachmentMeta } from "../lib/messenger-types";
@@ -86,7 +86,7 @@ function Attachment({ item, actorId, messageId, load }: {
 export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [], replyTo, highlighted = false, inThread = false,
   onReply, onThread, onEdit, onTask, onDelete, onReact, onAttachment, onOpenTask }: RowProps) {
   const [menu, setMenu] = useState<"actions" | "emoji" | null>(null);
-  const [placement, setPlacement] = useState({ left: 0, top: 0, maxHeight: 280 });
+  const [placement, setPlacement] = useState({ left: 0, top: 0, maxHeight: 280, "--menu-origin": "top right" } as CSSProperties & { "--menu-origin": string });
   const [deleting, setDeleting] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -126,8 +126,10 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
       const leftEdge = (viewport?.offsetLeft ?? 0) + 4;
       const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 4;
       const left = Math.max(leftEdge, Math.min(trigger.right, rightEdge) - element.offsetWidth);
+      // 버튼 위로 펼쳐지면 아래 모서리에서, 아래로 펼쳐지면 위 모서리에서 자란다.
+      const origin = top < trigger.top ? "bottom right" : "top right";
       setPlacement(previous => previous.left === left && previous.top === top && previous.maxHeight === maxHeight
-        ? previous : { left, top, maxHeight });
+        && previous["--menu-origin"] === origin ? previous : { left, top, maxHeight, "--menu-origin": origin });
     };
     place();
     window.addEventListener("scroll", place, true);
