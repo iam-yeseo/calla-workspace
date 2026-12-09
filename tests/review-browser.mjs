@@ -1,6 +1,7 @@
 // PR 검토에서 나온 지적을 다시 확인한다: 체크 항목 재시도·동시 수정, 좁은 화면의 달력과 체크리스트,
 // 일정 직접 링크의 월 이동, 목록·필터 복귀, 직원별 사이드바, 내가 보낸 메시지 표시,
-// 완료·삭제 확인 도중 다른 창에서 값이 바뀌거나 변경 알림을 놓친 경우.
+// 완료·삭제 확인 도중 다른 창에서 값이 바뀌거나 변경 알림을 놓친 경우,
+// 저장소가 일시적으로 실패했을 때 입력하던 체크 항목 문구의 보존.
 import assert from 'node:assert/strict';
 import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
@@ -710,6 +711,202 @@ async function confirmAgainstOtherWindow(page) {
   await other.close();
 }
 
+// IndexedDB 열기를 InvalidStateError로 실패시킨다. 앞의 skip번은 그대로 두고 그다음 count번만 실패한다.
+// window.restoreStorage()를 부르면 남은 실패 없이 저장소가 복구된다.
+async function failOpens(page, count, skip = 0) {
+  await page.evaluate(([count, skip]) => {
+    const original = IDBFactory.prototype.open;
+    let pass = skip;
+    let left = count;
+    window.restoreStorage = () => { left = 0; IDBFactory.prototype.open = original; };
+    window.openFailuresLeft = () => Math.max(left, 0);
+    IDBFactory.prototype.open = function (...args) {
+      if (args[0] !== 'work-os-demo') return original.apply(this, args);
+      if (pass > 0) { pass -= 1; return original.apply(this, args); }
+      left -= 1;
+      if (left <= 0) IDBFactory.prototype.open = original;
+      throw new DOMException('Storage unavailable in this test', 'InvalidStateError');
+    };
+  }, [count, skip]);
+}
+
+/** 저장소를 복구하고, 전체 오류 화면이 떠 있다면 ‘다시 시도’로 워크스페이스에 돌아온다. */
+async function recoverStorage(page) {
+  // 실패한 저장에 이어지는 자동 재조회까지 끝나도록 잠시 둔다.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.restoreStorage());
+  const wholePage = page.locator('main.load-state');
+  if (await wholePage.count()) await wholePage.getByRole('button', { name: '다시 시도' }).click();
+  await main(page).getByRole('region', { name: '체크리스트' }).waitFor();
+}
+
+const storageDenied = '이 브라우저에서 사이트 저장소에 접근할 수 없습니다.';
+
+async function draftSurvivesStorageFailure(page) {
+  await login(page, '한서윤');
+  const task = 'task-sales-quote';
+  await go(page, '#tasks/' + task);
+  const detail = main(page).getByRole('region', { name: '업무 상세' });
+  const checks = detail.getByRole('region', { name: '체크리스트' });
+  const draft = checks.getByRole('textbox', { name: '추가할 체크 항목' });
+  const add = checks.getByRole('button', { name: '추가', exact: true });
+  const retry = checks.getByRole('button', { name: '다시 시도' });
+  const field = checks.getByRole('textbox', { name: '체크 항목 내용' });
+  const denied = page.getByRole('alert').filter({ hasText: storageDenied });
+  const idle = () => page.waitForFunction(() => !document.querySelector('.tk-check input:disabled'));
+  await checks.getByText('등록된 체크 항목이 없습니다.').waitFor();
+
+  // 1. 새 항목: 저장과 직후의 재조회가 연달아 실패해도, 같은 업무로 돌아오면 입력하던 문구가 남아 있다.
+  await draft.fill('무선 마이크 4대 수량 확인');
+  await failOpens(page, 2);
+  await add.click();
+  await denied.first().waitFor();
+  await recoverStorage(page);
+  assert.equal(hash(page), '#tasks/' + task);
+  assert.equal(await draft.inputValue(), '무선 마이크 4대 수량 확인', '실패 직전에 입력하던 문구가 남는다');
+  assert.deepEqual(await savedChecklist(page, task), []);
+  // 문구를 고쳐 다시 시도하면 고친 문구로 한 건만 저장된다.
+  await draft.fill('무선 마이크 4대 수량·주파수 확인');
+  await retry.click();
+  await checks.getByRole('checkbox', { name: '무선 마이크 4대 수량·주파수 확인', exact: true }).waitFor();
+  await saved(page, task, ['무선 마이크 4대 수량·주파수 확인']);
+  await idle();
+  assert.equal(await draft.inputValue(), '');
+  assert.equal(await checks.getByRole('checkbox').count(), 1);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await savedChecklist(page, task), ['무선 마이크 4대 수량·주파수 확인']);
+
+  // 2. 기존 항목 수정: 같은 실패에서도 수정 중이던 문구와 입력란이 남는다.
+  await checks.getByRole('button', { name: '‘무선 마이크 4대 수량·주파수 확인’ 수정' }).click();
+  await field.fill('무선 마이크 수량 1차 확인');
+  await failOpens(page, 2);
+  await checks.getByRole('button', { name: '저장', exact: true }).click();
+  await denied.first().waitFor();
+  await recoverStorage(page);
+  assert.equal(await field.count(), 1, '수정 입력란이 그대로 열려 있다');
+  assert.equal(await field.inputValue(), '무선 마이크 수량 1차 확인', '수정하던 문구가 남는다');
+  assert.deepEqual(await savedChecklist(page, task), ['무선 마이크 4대 수량·주파수 확인']);
+  // 저장소가 복구되기 전에 다시 시도해 또 실패해도 고친 문구와 입력란은 남는다.
+  await field.fill('무선 마이크 4대·수신기 확인');
+  await failOpens(page, 1);
+  await retry.click();
+  await page.waitForFunction(() => window.openFailuresLeft() === 0);
+  await denied.first().waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('main.load-state').count(), 0, '다시 실패해도 업무 화면에 머문다');
+  assert.equal(await field.inputValue(), '무선 마이크 4대·수신기 확인');
+  assert.deepEqual(await savedChecklist(page, task), ['무선 마이크 4대 수량·주파수 확인']);
+  await field.fill('무선 마이크 4대·수신기 1대 확인');
+  await retry.click();
+  await checks.getByRole('checkbox', { name: '무선 마이크 4대·수신기 1대 확인', exact: true }).waitFor();
+  await saved(page, task, ['무선 마이크 4대·수신기 1대 확인']);
+  await idle();
+
+  // 3. 실제 충돌로 거절된 저장 뒤의 재조회가 실패해도 수정하던 문구는 남고, 복구 뒤에는 최신 문구를 확인받는다.
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(10000);
+  await go(other, '#tasks/' + task);
+  const otherChecks = other.getByRole('main').getByRole('region', { name: '체크리스트' });
+  await otherChecks.getByRole('checkbox', { name: '무선 마이크 4대·수신기 1대 확인', exact: true }).waitFor();
+  await dropNextChangeSignal(other);
+  await otherChecks.getByRole('button', { name: '‘무선 마이크 4대·수신기 1대 확인’ 수정' }).click();
+  await otherChecks.getByRole('textbox', { name: '체크 항목 내용' }).fill('무선 마이크 4대·수신기 2대 확인');
+  await otherChecks.getByRole('button', { name: '저장', exact: true }).click();
+  await saved(other, task, ['무선 마이크 4대·수신기 2대 확인']);
+  await other.close();
+  await page.waitForTimeout(300);
+  await checks.getByRole('button', { name: '‘무선 마이크 4대·수신기 1대 확인’ 수정' }).click();
+  await field.fill('무선 마이크 4대·수신기·안테나 확인');
+  await failOpens(page, 1, 1);
+  await checks.getByRole('button', { name: '저장', exact: true }).click();
+  await checks.getByRole('alert').filter({ hasText: '다른 창에서' }).waitFor();
+  await recoverStorage(page);
+  assert.equal(await field.inputValue(), '무선 마이크 4대·수신기·안테나 확인', '충돌 뒤 재조회가 실패해도 수정하던 문구가 남는다');
+  await retry.click();
+  const conflict = checks.getByRole('status').filter({ hasText: '다른 창에서 이 항목이 ‘무선 마이크 4대·수신기 2대 확인’' });
+  await conflict.waitFor();
+  assert.equal(await field.inputValue(), '무선 마이크 4대·수신기·안테나 확인');
+  await conflict.getByRole('button', { name: '최신 내용 확인하고 계속 수정' }).click();
+  await checks.getByRole('button', { name: '저장', exact: true }).click();
+  await saved(page, task, ['무선 마이크 4대·수신기·안테나 확인']);
+}
+
+async function draftStaysWithItsAuthor(page) {
+  // 나중에 이 탭만 변경 신호를 받지 못하게 할 수 있도록, 앱이 등록하는 신호 수신기를 적어 둔다.
+  await page.addInitScript(() => {
+    const add = window.addEventListener.bind(window);
+    const held = [];
+    window.addEventListener = (type, listener, options) => {
+      if (type === 'storage' || type === 'focus') held.push([type, listener, options]);
+      return add(type, listener, options);
+    };
+    window.muteChangeSignals = () => { for (const [type, listener, options] of held) window.removeEventListener(type, listener, options); };
+  });
+  // 담당자 김도현과 요청자 한서윤이 모두 열 수 있는 업무에서 확인한다.
+  await login(page, '김도현');
+  const task = 'task-tech-check';
+  await go(page, '#tasks/' + task);
+  const checks = main(page).getByRole('region', { name: '업무 상세' }).getByRole('region', { name: '체크리스트' });
+  const draft = checks.getByRole('textbox', { name: '추가할 체크 항목' });
+  const add = checks.getByRole('button', { name: '추가', exact: true });
+  const retry = checks.getByRole('button', { name: '다시 시도' });
+  const denied = checks.getByRole('alert').filter({ hasText: storageDenied });
+  const before = await savedChecklist(page, task);
+  const secret = '분배기 출력 2번 단자 재확인';
+  const shows = text => page.evaluate(text => document.body.innerText.includes(text)
+    || Array.from(document.querySelectorAll('input, textarea')).some(input => input.value.includes(text)), text);
+  const failAdd = async () => {
+    await draft.fill(secret);
+    await failOpens(page, 2);
+    await add.click();
+    await denied.waitFor();
+    await recoverStorage(page);
+    assert.equal(await draft.inputValue(), secret);
+  };
+
+  // 저장에 실패한 초안이 남은 채 같은 탭에서 계정을 바꾸면, 같은 업무를 여는 다른 직원에게 보이지 않는다.
+  await failAdd();
+  await switchAccount(page, '김도현', '한서윤');
+  await go(page, '#tasks/' + task);
+  await main(page).getByRole('region', { name: '업무 상세' }).waitFor();
+  assert.equal(await shows(secret), false, '다른 직원에게 초안이 보이지 않는다');
+  assert.equal(await draft.count(), 0, '요청자에게는 편집기가 없다');
+  // 원래 담당자로 돌아와도 이전 초안을 되살리지 않고, 저장된 것도 없다.
+  await switchAccount(page, '한서윤', '김도현');
+  await go(page, '#tasks/' + task);
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(), '');
+  assert.equal(await shows(secret), false);
+  assert.deepEqual(await savedChecklist(page, task), before);
+
+  // 다른 탭에서 계정이 바뀐 것을 이 탭이 알지 못한 채 다시 시도하면, 저장하지 않고 바뀐 계정의 화면으로 넘어간다.
+  await failAdd();
+  // 다른 탭의 계정 변경 신호와 창 복귀 때의 재조회를 끊어, 이 탭이 계정 변경을 모르는 상태를 만든다.
+  await page.evaluate(() => window.muteChangeSignals());
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(10000);
+  await other.goto(target);
+  await other.getByRole('heading', { name: /김도현/, level: 1 }).waitFor();
+  await switchAccount(other, '김도현', '한서윤');
+  await other.close();
+  await page.waitForTimeout(300);
+  assert.equal(await draft.inputValue(), secret);
+  // 거절된 뒤의 재조회가 한 번 실패해도 저장되지 않고, 다음 시도에서 바뀐 계정으로 넘어간다.
+  await failOpens(page, 1, 1);
+  await retry.click();
+  await checks.getByRole('alert').filter({ hasText: '사용 중인 계정이 변경되었습니다.' }).waitFor();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.restoreStorage());
+  assert.deepEqual(await savedChecklist(page, task), before);
+  if (await retry.count()) await retry.click();
+  await page.getByRole('heading', { name: /한서윤/, level: 1 }).waitFor();
+  assert.equal(await shows(secret), false);
+  await go(page, '#tasks/' + task);
+  await main(page).getByRole('region', { name: '업무 상세' }).waitFor();
+  assert.equal(await shows(secret), false, '바뀐 계정의 같은 업무에 초안이 보이지 않는다');
+  assert.deepEqual(await savedChecklist(page, task), before);
+}
+
 const scenarios = [
   ['체크 항목 재시도는 고친 글로 한 건만 저장, 두 창 동시 수정은 덮어쓰기 전에 확인', desktop, checklistRetryAndConflict],
   ['768px 캘린더: 사이드바를 펼쳐도 달력 조작 가능, 지난달 일정 링크의 월 이동 기준', tablet, calendarOnTablet],
@@ -718,5 +915,7 @@ const scenarios = [
   ['업무 요청 취소 시 탭·필터·상세 복귀, 내가 보낸 DM 표시, 직원별 사이드바 선택', desktop, requestCancelSidebarAndOwnMessage],
   ['320px: 남은 체크 항목이 있는 완료는 개수 확인 후 저장, 다른 창에서 문구가 바뀐 항목은 확인 후 삭제', narrow, completionAndRemovalConfirm],
   ['두 창: 누르던 확인은 바뀐 값을 승인하지 않음, 변경 알림을 놓쳐도 다시 읽은 값으로 확인', desktop, confirmAgainstOtherWindow],
+  ['저장소 오류: 저장과 재조회가 연달아 실패해도 추가·수정 초안 유지, 고친 문구로 한 건만 저장', desktop, draftSurvivesStorageFailure],
+  ['저장소 오류 뒤 계정이 바뀌면 초안이 다른 직원에게 보이거나 저장되지 않음', desktop, draftStaysWithItsAuthor],
 ];
 await runBrowserScenarios(import.meta.url, scenarios);

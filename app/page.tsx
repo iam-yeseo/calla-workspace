@@ -77,9 +77,22 @@ export default function Home() {
     }
   }, [accept]);
 
+  // 화면이 요청한 확인용 재조회. 저장이 거절된 뒤 최신 내용을 보여 주려는 것이므로, 읽지 못하면 보던 화면을
+  // 그대로 둔다. 오류 화면으로 바꾸면 편집기가 내려가 저장에 실패한 입력까지 사라진다. 편집기에는 이미 실패
+  // 안내가 있고, 다음 저장이나 변경 알림에서 다시 읽는다.
+  const refresh = useCallback(async () => {
+    const version = revision.current;
+    let next: WorkspaceSnapshot;
+    try { next = await loadWorkspace(); } catch { return; }
+    // 그 사이 시작된 재조회가 있으면 그쪽이 더 새 내용을 읽는다. 없으면 먼저 시작된 재조회의 결과가 덮지 못하게 한다.
+    if (version !== revision.current) return;
+    ++revision.current;
+    accept(next);
+  }, [accept]);
+
   useEffect(() => {
     void reload();
-    const unsubscribe = subscribeWorkspace(() => { void reload(); });
+    const unsubscribe = subscribeWorkspace(() => { void reload(); }, () => { void refresh(); });
     let renderedDay = seoulDate(new Date());
     const refreshDate = () => {
       const today = seoulDate(new Date());
@@ -96,7 +109,7 @@ export default function Home() {
       document.removeEventListener("visibilitychange", refreshDate);
       unsubscribe();
     };
-  }, [reload]);
+  }, [reload, refresh]);
 
   async function apply(pending: Promise<WorkspaceSnapshot>) {
     await pending;

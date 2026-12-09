@@ -11,7 +11,7 @@ import {
   CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX, TASK_PRIORITIES as priorities, TASK_STATUSES as statuses,
   checklistProgress, type ChecklistChange, type ChecklistItem,
 } from "../lib/task-types";
-import { loadWorkspace, refreshWorkspace, updateTaskChecklist, updateTaskStatus, type WorkspaceSnapshot } from "../lib/workspace";
+import { isStorageFailure, loadWorkspace, refreshWorkspace, updateTaskChecklist, updateTaskStatus, type WorkspaceSnapshot } from "../lib/workspace";
 import { Unavailable } from "./ActivityWorkspace";
 import { TaskPriorityLabel, TaskProgress, TaskStatusLabel, dueLabel, overdueDays } from "./TaskLabels";
 import "./tasks-workspace.css";
@@ -142,8 +142,9 @@ function ChecklistEditor({ task, actorId, onChange }: {
       if (mounted.current) {
         setPending(null); setFailed(change);
         setError(cause instanceof Error ? cause.message : "체크리스트를 저장하지 못했습니다. 다시 시도해 주세요.");
-        // 다른 창의 변경 알림을 놓쳐 거절되었을 수 있으므로 저장된 최신 내용을 다시 읽는다.
-        refreshWorkspace();
+        // 저장된 내용을 보고 거절한 경우에는 다른 창의 변경 알림을 놓쳤을 수 있으므로 최신 내용을 다시 읽는다.
+        // 저장소 자체가 실패한 경우에는 다시 읽지 않는다. 입력과 안내를 그대로 두고 ‘다시 시도’로 복구한다.
+        if (!isStorageFailure(cause)) refreshWorkspace();
       }
       return false;
     } finally {
@@ -201,9 +202,9 @@ function ChecklistEditor({ task, actorId, onChange }: {
       const fresh = await loadWorkspace();
       const saved = fresh.current?.id === actorId ? fresh.activity.tasks.find(row => row.id === task.id) : undefined;
       latest = saved?.checklist.find(row => row.id === itemId);
+      refreshWorkspace();
     } catch { /* 읽지 못하면 화면의 문구로 보낸다. 저장 단계에서 한 번 더 확인한다. */ }
     if (!mounted.current) return;
-    refreshWorkspace();
     // 그 사이 다른 창에서 지워졌다면 더 할 일이 없다.
     if (!latest) { setFailed(null); setError(""); return; }
     if (itemId in known && known[itemId] !== latest.text) askRemove(itemId, latest.text, shown?.text ?? latest.text);

@@ -45,6 +45,7 @@ const DATABASE_VERSION = 6;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
+const REFRESH = "work-os:refresh";
 const BLOBS = "attachmentBlobs";
 const STORES = ["configuration", "employees", "activity", BLOBS];
 
@@ -72,21 +73,37 @@ function migrateConfiguration(previous: Omit<Configuration, "schemaVersion" | "s
   };
 }
 
+const storageFailures = new WeakSet<Error>();
+
 function storageError(cause: unknown): Error {
+  const error = new Error(storageMessage(cause));
+  storageFailures.add(error);
+  return error;
+}
+
+/**
+ * 저장소를 열거나 쓰지 못해 난 오류인지 알려 준다. 권한·충돌처럼 저장된 내용을 보고 명령을 거절한 경우와 달리
+ * 이 창이 보던 내용이 낡았다는 뜻이 아니므로, 화면을 다시 읽지 않고 입력을 둔 채 다시 시도하면 된다.
+ */
+export function isStorageFailure(error: unknown): boolean {
+  return error instanceof Error && storageFailures.has(error);
+}
+
+function storageMessage(cause: unknown): string {
   const name = typeof cause === "object" && cause !== null && "name" in cause ? cause.name : "";
   if (name === "QuotaExceededError") {
-    return new Error("브라우저 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.");
+    return "브라우저 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도해 주세요.";
   }
   if (name === "VersionError") {
-    return new Error("더 새로운 버전의 데모 데이터가 있습니다. 앱을 새로고침해 주세요.");
+    return "더 새로운 버전의 데모 데이터가 있습니다. 앱을 새로고침해 주세요.";
   }
   if (name === "SecurityError" || name === "InvalidStateError") {
-    return new Error("이 브라우저에서 사이트 저장소에 접근할 수 없습니다. 사이트 데이터 설정을 확인해 주세요.");
+    return "이 브라우저에서 사이트 저장소에 접근할 수 없습니다. 사이트 데이터 설정을 확인해 주세요.";
   }
   if (name === "NotFoundError") {
-    return new Error("저장된 데모 데이터 구성을 찾을 수 없습니다. 기존 데이터는 유지됩니다. 다른 브라우저 프로필에서 데모를 열 수 있습니다.");
+    return "저장된 데모 데이터 구성을 찾을 수 없습니다. 기존 데이터는 유지됩니다. 다른 브라우저 프로필에서 데모를 열 수 있습니다.";
   }
-  return new Error("데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.");
+  return "데모 데이터를 열거나 저장하지 못했습니다. 브라우저 설정을 확인한 뒤 다시 시도해 주세요.";
 }
 
 function putInitialActivity(tx: IDBTransaction, seededAt: string, staff: StoredEmployee[]) {
@@ -361,19 +378,26 @@ function publishChange() {
 /**
  * 이 창의 화면을 저장된 최신 내용으로 다시 읽게 한다. 저장이 거절된 뒤처럼 다른 창의 변경 알림을
  * 놓쳤을 수 있을 때 쓴다. 저장한 것이 없으므로 다른 창에는 알리지 않는다.
+ * 확인용 재조회이므로 읽지 못해도 화면을 바꾸지 않는다(subscribeWorkspace의 onRefresh).
  */
 export function refreshWorkspace(): void {
-  window.dispatchEvent(new Event(CHANGE));
+  window.dispatchEvent(new Event(REFRESH));
 }
-export function subscribeWorkspace(listener: () => void): () => void {
+/**
+ * listener는 저장된 내용이 바뀌었을 때(이 창·다른 창의 저장, 창 복귀), onRefresh는 화면이 확인용 재조회를
+ * 요청했을 때 불린다. onRefresh를 주지 않으면 둘을 같게 다룬다.
+ */
+export function subscribeWorkspace(listener: () => void, onRefresh: () => void = listener): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === SESSION || event.key === REVISION) listener();
   };
   window.addEventListener(CHANGE, listener);
+  window.addEventListener(REFRESH, onRefresh);
   window.addEventListener("storage", onStorage);
   window.addEventListener("focus", listener);
   return () => {
     window.removeEventListener(CHANGE, listener);
+    window.removeEventListener(REFRESH, onRefresh);
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("focus", listener);
   };
