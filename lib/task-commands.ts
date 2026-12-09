@@ -78,12 +78,20 @@ export function addTask(context: MessengerContext, input: CreateTaskInput): stri
 
 const assigneeOnly = "현재 계정이 담당한 업무만 수정할 수 있습니다.";
 
-/** 업무 상태는 체크리스트 진행률과 따로 담당자가 바꾼다. 상태를 바꿔도 진행률은 그대로다. */
+/**
+ * 업무 상태는 체크리스트 진행률과 따로 담당자가 바꾼다. 상태를 바꿔도 진행률은 그대로다.
+ * 체크하지 않은 항목이 있는 업무를 ‘완료’로 바꿀 때는 담당자가 남은 항목 수를 확인한 경우에만 저장한다.
+ */
 export function changeTaskStatus(context: MessengerContext, taskId: string, input: TaskStatusInput): void {
   const task = context.activity.tasks.find(candidate => candidate.id === taskId);
   if (!task || !canUpdateTaskProgress(context.actor, task)) throw new Error(assigneeOnly);
   if (!TASK_STATUSES.includes(input.status)) throw new Error("업무 상태를 선택해 주세요.");
-  task.updatedAt = nextRevision(task.updatedAt, input.expectedUpdatedAt);
+  const updatedAt = nextRevision(task.updatedAt, input.expectedUpdatedAt);
+  const remaining = (task.checklist ?? []).filter(item => !item.done).length;
+  if (input.status === "완료" && task.status !== "완료" && remaining > 0 && input.confirmedRemaining !== remaining) {
+    throw new Error(`체크하지 않은 항목이 ${remaining}개 남아 있습니다. 남은 항목을 확인한 후 완료해 주세요.`);
+  }
+  task.updatedAt = updatedAt;
   task.status = input.status;
 }
 
@@ -108,6 +116,9 @@ export function changeTaskChecklist(context: MessengerContext, taskId: string, c
     next = [...items, { id: change.itemId, text, done: false }];
   } else if (change.type === "remove") {
     if (index < 0) return;
+    if (typeof change.expectedText !== "string" || items[index].text !== change.expectedText) {
+      throw new Error("다른 창에서 이 항목이 수정되었습니다. 최신 내용을 확인한 후 다시 삭제해 주세요.");
+    }
     next = items.filter(item => item.id !== change.itemId);
   } else {
     if (index < 0) throw new Error("체크 항목을 찾을 수 없습니다. 최신 내용을 확인해 주세요.");

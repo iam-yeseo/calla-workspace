@@ -378,11 +378,142 @@ async function requestCancelSidebarAndOwnMessage(page) {
   assert.equal(await shell.getAttribute('data-sidebar'), 'collapsed');
 }
 
+function savedTask(page, taskId) {
+  return page.evaluate(id => new Promise((resolve, reject) => {
+    const open = indexedDB.open('work-os-demo');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('activity', 'readonly');
+      const read = tx.objectStore('activity').get('workspace');
+      tx.onabort = () => { db.close(); reject(tx.error); };
+      tx.oncomplete = () => {
+        db.close();
+        const task = read.result.value.tasks.find(row => row.id === id);
+        resolve([task.status, task.progress]);
+      };
+    };
+  }), taskId);
+}
+
+async function completionAndRemovalConfirm(page) {
+  await login(page, '한서윤');
+  const task = 'task-sales-quote';
+  await go(page, '#tasks/' + task);
+  const detail = main(page).getByRole('region', { name: '업무 상세' });
+  const checks = detail.getByRole('region', { name: '체크리스트' });
+  const form = detail.getByRole('form', { name: '업무 상태 변경' });
+  const status = form.getByRole('combobox', { name: '업무 상태' });
+  const save = form.getByRole('button', { name: '상태 저장' });
+  const done = form.getByText('업무 상태를 저장했습니다.', { exact: true });
+  const ask = form.getByRole('group', { name: '완료 확인' });
+  const inside = async (locator, label) => {
+    const box = await locator.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= page.viewportSize().width, label + '이 화면 안에 있다');
+    await fits(page, label);
+  };
+
+  // 체크 항목이 없는 업무는 묻지 않고 바로 완료한다.
+  const before = (await savedTask(page, task))[0];
+  assert.notEqual(before, '완료');
+  await status.selectOption('완료');
+  await save.click();
+  await done.waitFor();
+  assert.equal(await ask.count(), 0);
+  assert.equal((await savedTask(page, task))[0], '완료');
+  await status.selectOption('진행 중');
+  await save.click();
+  await done.waitFor();
+
+  for (const text of ['수량 확인', '주파수 설정', '현장 테스트']) {
+    await checks.getByRole('textbox', { name: '추가할 체크 항목' }).fill(text);
+    await checks.getByRole('button', { name: '추가', exact: true }).click();
+    await checks.getByRole('checkbox', { name: text, exact: true }).waitFor();
+    await checks.getByRole('status').filter({ hasText: '체크 항목을 추가했습니다.' }).waitFor({ state: 'attached' });
+  }
+  await checks.getByRole('checkbox', { name: '수량 확인', exact: true }).check();
+  await detail.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
+  await saved(page, task, ['수량 확인', '주파수 설정', '현장 테스트']);
+  await page.waitForFunction(() => !document.querySelector('.tk-check input:disabled'));
+
+  // 체크하지 않은 항목이 남았으면 남은 개수를 보여 주고 확인받는다. 취소하면 저장하지 않고 고른 상태는 남는다.
+  await status.selectOption('완료');
+  await save.click();
+  await ask.getByText('체크하지 않은 항목이 3개 중 2개 남아 있습니다.', { exact: false }).waitFor();
+  await ask.getByText('진행률은 33%로 남습니다.', { exact: false }).waitFor();
+  const confirm = ask.getByRole('button', { name: '남은 항목 두고 완료' });
+  await page.waitForFunction(() => document.activeElement?.textContent === '남은 항목 두고 완료');
+  await inside(ask, '완료 확인');
+  await inside(confirm, '완료 확인 버튼');
+  assert.deepEqual(await savedTask(page, task), ['진행 중', 33]);
+  await ask.getByRole('button', { name: '취소', exact: true }).click();
+  await ask.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.textContent === '상태 저장');
+  assert.equal(await status.inputValue(), '완료');
+  assert.deepEqual(await savedTask(page, task), ['진행 중', 33]);
+
+  // 키보드로 확인하면 완료로 저장하고, 진행률은 체크한 비율 그대로다.
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.textContent === '남은 항목 두고 완료');
+  await page.keyboard.press('Enter');
+  await done.waitFor();
+  assert.deepEqual(await savedTask(page, task), ['완료', 33]);
+  await detail.getByText('3개 중 1개 완료 · 33%', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.tagName === 'SELECT');
+  // 이미 완료한 업무에서 다른 상태로 바꿀 때는 묻지 않는다.
+  await status.selectOption('검토');
+  await save.click();
+  await done.waitFor();
+  assert.equal(await ask.count(), 0);
+
+  // 다른 창에서 문구가 바뀐 항목은 삭제 전에 최신 문구를 한 번 보여 준다.
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(10000);
+  await go(other, '#tasks/' + task);
+  const otherChecks = other.getByRole('main').getByRole('region', { name: '체크리스트' });
+  const renameElsewhere = async (from, to) => {
+    await other.bringToFront();
+    await otherChecks.getByRole('button', { name: `‘${from}’ 수정` }).click();
+    await otherChecks.getByRole('textbox', { name: '체크 항목 내용' }).fill(to);
+    await otherChecks.getByRole('button', { name: '저장', exact: true }).click();
+    await otherChecks.getByRole('checkbox', { name: to, exact: true }).waitFor();
+    await page.bringToFront();
+    await checks.getByRole('checkbox', { name: to, exact: true }).waitFor();
+  };
+  const model = 'WIRELESSMICRECEIVER4CHMODELX2026'.repeat(3).slice(0, 72);
+  await renameElsewhere('현장 테스트', model);
+  const remove = checks.getByRole('button', { name: `‘${model}’ 삭제` });
+  await remove.click();
+  const notice = checks.getByRole('status').filter({ hasText: '이 항목을 삭제할까요?' });
+  await notice.getByText(`다른 창에서 이 항목이 ‘${model}’(으)로 수정되었습니다.`, { exact: false }).waitFor();
+  await inside(notice, '삭제 확인');
+  await inside(notice.getByRole('button', { name: '최신 내용 확인하고 삭제' }), '삭제 확인 버튼');
+  assert.equal((await savedChecklist(page, task)).length, 3);
+  // 취소하면 지우지 않고 삭제 버튼으로 돌아온다. 최신 문구를 본 뒤에는 다시 묻지 않는다.
+  await notice.getByRole('button', { name: '삭제 취소' }).click();
+  await notice.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('title') === '삭제');
+  assert.equal((await savedChecklist(page, task)).length, 3);
+  await remove.click();
+  await saved(page, task, ['수량 확인', '주파수 설정']);
+  assert.equal(await notice.count(), 0);
+
+  await renameElsewhere('주파수 설정', '주파수 재설정');
+  await checks.getByRole('button', { name: '‘주파수 재설정’ 삭제' }).click();
+  await notice.getByRole('button', { name: '최신 내용 확인하고 삭제' }).click();
+  await saved(page, task, ['수량 확인']);
+  // 이 창에서 본 문구 그대로인 항목은 묻지 않고 지운다.
+  await checks.getByRole('button', { name: '‘수량 확인’ 삭제' }).click();
+  await saved(page, task, []);
+  await other.close();
+}
+
 const scenarios = [
   ['체크 항목 재시도는 고친 글로 한 건만 저장, 두 창 동시 수정은 덮어쓰기 전에 확인', desktop, checklistRetryAndConflict],
   ['768px 캘린더: 사이드바를 펼쳐도 달력 조작 가능, 지난달 일정 링크의 월 이동 기준', tablet, calendarOnTablet],
   ['320px: 달력 날짜 칸 44px, 체크 항목 수정 폼이 화면 안에 표시', narrow, narrowPhone],
   ['모바일 복귀: 업무일지 목록의 하단 탭, 메신저 ‘안 읽음’ 필터 유지', phone, returnToLists],
   ['업무 요청 취소 시 탭·필터·상세 복귀, 내가 보낸 DM 표시, 직원별 사이드바 선택', desktop, requestCancelSidebarAndOwnMessage],
+  ['320px: 남은 체크 항목이 있는 완료는 개수 확인 후 저장, 다른 창에서 문구가 바뀐 항목은 확인 후 삭제', narrow, completionAndRemovalConfirm],
 ];
 await runBrowserScenarios(import.meta.url, scenarios);

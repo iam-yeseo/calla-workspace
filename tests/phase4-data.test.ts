@@ -165,7 +165,7 @@ test('체크리스트 진행률은 담당자의 체크로만 계산하고 요청
   const [count, frequency, site] = row.checklist.map(item => item.id);
   for (const change of [
     { type: 'toggle', itemId: count, done: true }, { type: 'add', itemId: crypto.randomUUID(), text: '요청자가 추가' },
-    { type: 'edit', itemId: count, text: '요청자가 수정', expectedText: '수량 확인' }, { type: 'remove', itemId: count },
+    { type: 'edit', itemId: count, text: '요청자가 수정', expectedText: '수량 확인' }, { type: 'remove', itemId: count, expectedText: '수량 확인' },
   ] as const) await assert.rejects(updateTaskChecklist(sales, id, change));
   assert.equal(findTask(await loadWorkspace(), id).updatedAt, row.updatedAt);
 
@@ -193,8 +193,8 @@ test('체크리스트 진행률은 담당자의 체크로만 계산하고 요청
     /다른 창에서 이 항목이 수정되었습니다/);
   // 같은 저장을 다시 보내는 재시도는 충돌이 아니다.
   await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
-  await updateTaskChecklist(tech, id, { type: 'remove', itemId: added });
-  await updateTaskChecklist(tech, id, { type: 'remove', itemId: added });
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: added, expectedText: '예비 배터리 확인' });
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: added, expectedText: '예비 배터리 확인' });
   row = findTask(await loadWorkspace(), id);
   assert.deepEqual(row.checklist.map(item => item.text), ['수량 확인', '주파수 설정', '현장 수신 테스트']);
   assert.equal(row.progress, 33);
@@ -205,12 +205,60 @@ test('체크리스트 진행률은 담당자의 체크로만 계산하고 요청
   for (const itemId of [frequency, site]) await updateTaskChecklist(tech, id, { type: 'toggle', itemId, done: true });
   row = findTask(await loadWorkspace(), id);
   assert.deepEqual([row.progress, row.status], [100, '대기']);
-  for (const item of row.checklist) await updateTaskChecklist(tech, id, { type: 'remove', itemId: item.id });
+  for (const item of row.checklist) await updateTaskChecklist(tech, id, { type: 'remove', itemId: item.id, expectedText: item.text });
   row = findTask(await loadWorkspace(), id);
   assert.deepEqual([row.checklist.length, row.progress, row.legacyProgress], [0, 0, null]);
   const stored = (await savedActivity(database)).tasks.find(task => task.id === id)!;
   assert.deepEqual([stored.checklist, stored.progress], [[], 0]);
   await assert.rejects(createTask(sales, request({ checklist: Array.from({ length: 21 }, (_, index) => '항목 ' + index) })));
+});
+
+test('체크 항목이 남은 업무는 남은 개수를 확인해야 완료하고, 다른 창에서 문구가 바뀐 항목은 최신 문구를 확인해야 삭제한다', async () => {
+  mockBrowser();
+  await signIn(sales);
+  const id = await createTask(sales, request({ title: '무선 마이크 출고 준비', checklist: ['수량 확인', '주파수 설정', '현장 테스트'] }));
+  const bare = await createTask(sales, request({ title: '체크 항목 없는 요청' }));
+  await signIn(tech);
+  let row = findTask(await loadWorkspace(), id);
+  const [count, frequency, site] = row.checklist.map(item => item.id);
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: count, done: true });
+  row = findTask(await loadWorkspace(), id);
+
+  // 남은 개수를 확인하지 않았거나 다른 개수를 확인한 완료는 저장하지 않는다.
+  const complete = (confirmedRemaining?: number) =>
+    updateTaskStatus(tech, id, { status: '완료', expectedUpdatedAt: row.updatedAt, confirmedRemaining });
+  await assert.rejects(complete(), /체크하지 않은 항목이 2개 남아 있습니다/);
+  await assert.rejects(complete(1), /체크하지 않은 항목이 2개 남아 있습니다/);
+  assert.deepEqual([findTask(await loadWorkspace(), id).status, findTask(await loadWorkspace(), id).updatedAt], ['대기', row.updatedAt]);
+  // 다른 상태로 바꿀 때는 확인이 필요 없다.
+  await updateTaskStatus(tech, id, { status: '진행 중', expectedUpdatedAt: row.updatedAt });
+  row = findTask(await loadWorkspace(), id);
+  await complete(2);
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.status, row.progress], ['완료', 33], '완료해도 진행률은 체크한 비율 그대로다');
+  // 이미 완료한 업무를 다시 저장하거나 되돌릴 때는 묻지 않는다.
+  await updateTaskStatus(tech, id, { status: '검토', expectedUpdatedAt: row.updatedAt });
+  row = findTask(await loadWorkspace(), id);
+  for (const itemId of [frequency, site]) await updateTaskChecklist(tech, id, { type: 'toggle', itemId, done: true });
+  row = findTask(await loadWorkspace(), id);
+  await complete();
+  // 항목이 없는 업무는 바로 완료한다.
+  const plain = findTask(await loadWorkspace(), bare);
+  await updateTaskStatus(tech, bare, { status: '완료', expectedUpdatedAt: plain.updatedAt });
+  assert.equal(findTask(await loadWorkspace(), bare).status, '완료');
+
+  // 삭제를 누를 때 보던 문구가 저장된 문구와 다르면 지우지 않는다.
+  await updateTaskChecklist(tech, id, { type: 'edit', itemId: site, text: '현장 수신 테스트', expectedText: '현장 테스트' });
+  await assert.rejects(
+    updateTaskChecklist(tech, id, { type: 'remove', itemId: site, expectedText: '현장 테스트' }),
+    /다른 창에서 이 항목이 수정되었습니다/);
+  assert.equal(findTask(await loadWorkspace(), id).checklist.length, 3);
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: site, expectedText: '현장 수신 테스트' });
+  // 이미 지워진 항목의 삭제를 다시 보내는 것은 충돌이 아니다. 체크·해제는 마지막 저장이 적용된다.
+  await updateTaskChecklist(tech, id, { type: 'remove', itemId: site, expectedText: '현장 테스트' });
+  await updateTaskChecklist(tech, id, { type: 'toggle', itemId: count, done: false });
+  row = findTask(await loadWorkspace(), id);
+  assert.deepEqual([row.checklist.map(item => item.text), row.progress, row.status], [['수량 확인', '주파수 설정'], 50, '완료']);
 });
 
 test('체크리스트 이전에 저장한 진행률은 이전 값으로 구분해 보여주고 첫 항목부터 새 기준으로 계산한다', async () => {

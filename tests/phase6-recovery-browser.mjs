@@ -172,6 +172,10 @@ async function taskRecovery(page) {
     assert.equal((await storedRecords(page, id)).task.status, '검토');
     await conflict.getByRole('button', { name: '최신값 확인하고 계속 편집' }).click();
     await save.click();
+    // 체크하지 않은 항목이 하나 남아 있어 완료 전에 한 번 확인받는다.
+    await edit.getByRole('group', { name: '완료 확인' }).getByText(/3개 중 1개 남아 있습니다/).waitFor();
+    assert.equal((await storedRecords(page, id)).task.status, '검토');
+    await edit.getByRole('button', { name: '남은 항목 두고 완료' }).click();
     await edit.getByText('업무 상태를 저장했습니다.', { exact: true }).waitFor();
     const final = (await storedRecords(page, id)).task;
     assert.deepEqual([final.status, final.progress], ['완료', 67]);

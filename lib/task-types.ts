@@ -34,6 +34,8 @@ export interface CreateTaskInput {
 export interface TaskStatusInput {
   status: TaskStatus;
   expectedUpdatedAt: string;
+  /** 체크하지 않은 항목을 두고 ‘완료’로 바꿀 때, 담당자가 확인한 남은 항목 수. */
+  confirmedRemaining?: number;
 }
 
 export type ChecklistChange =
@@ -41,7 +43,8 @@ export type ChecklistChange =
   | { type: "toggle"; itemId: string; done: boolean }
   /** expectedText는 수정을 시작할 때 보던 문구다. 그 사이 다른 창에서 바뀌었으면 저장하지 않는다. */
   | { type: "edit"; itemId: string; text: string; expectedText: string }
-  | { type: "remove"; itemId: string };
+  /** expectedText는 삭제를 누를 때 보던 문구다. 다른 창에서 문구가 바뀌었으면 최신 문구를 확인한 뒤 삭제한다. */
+  | { type: "remove"; itemId: string; expectedText: string };
 
 export interface WorkLogFields {
   workDate: string;
