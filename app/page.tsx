@@ -31,6 +31,8 @@ export default function Home() {
   const userId = useRef<string | null | undefined>(undefined);
   const revision = useRef(0);
   const focusLogin = useRef(false);
+  // 워크스페이스가 화면에 열려 있는지. 닫힌 동안에는 확인용 재조회가 화면을 되살리지 않는다.
+  const shown = useRef(false);
 
   const accept = useCallback((next: WorkspaceSnapshot) => {
     const nextId = next.current?.id ?? null;
@@ -45,6 +47,7 @@ export default function Home() {
       setFeedback(null);
     }
     userId.current = nextId;
+    shown.current = true;
     setWorkspace(next);
     setRecoveryAccount(null);
     setLoadError("");
@@ -68,6 +71,7 @@ export default function Home() {
       if (version === revision.current) accept(next);
     } catch (error) {
       if (version === revision.current) {
+        shown.current = false;
         setLoadError(errorMessage(error));
         setPanel(null);
         setWorkspace(null);
@@ -81,6 +85,8 @@ export default function Home() {
   // 그대로 둔다. 오류 화면으로 바꾸면 편집기가 내려가 저장에 실패한 입력까지 사라진다. 편집기에는 이미 실패
   // 안내가 있고, 다음 저장이나 변경 알림에서 다시 읽는다.
   const refresh = useCallback(async () => {
+    // 닫힌 화면에는 지킬 입력이 없다. 로딩·오류 화면은 진행 중인 재조회나 ‘다시 시도’가 연다.
+    if (!shown.current) return;
     const version = revision.current;
     let next: WorkspaceSnapshot;
     try { next = await loadWorkspace(); } catch { return; }
@@ -90,9 +96,22 @@ export default function Home() {
     accept(next);
   }, [accept]);
 
+  // 저장 단계가 계정 불일치를 확인했다. 이 창이 그리던 화면은 더 이상 현재 계정의 것이 아니므로, 새 계정을
+  // 읽기 전에 먼저 닫는다. 이전 직원의 업무 본문·편집기·입력하던 내용이 함께 내려간다. 읽는 동안에는 로딩
+  // 화면이, 읽지 못하면 오류·재시도 화면이 보이고, 읽으면 현재 계정의 권한으로 열린다.
+  const leave = useCallback(() => {
+    shown.current = false;
+    setPanel(null);
+    setResetError("");
+    setFeedback(null);
+    setLoadError("");
+    setWorkspace(null);
+    void reload();
+  }, [reload]);
+
   useEffect(() => {
     void reload();
-    const unsubscribe = subscribeWorkspace(() => { void reload(); }, () => { void refresh(); });
+    const unsubscribe = subscribeWorkspace(() => { void reload(); }, () => { void refresh(); }, leave);
     let renderedDay = seoulDate(new Date());
     const refreshDate = () => {
       const today = seoulDate(new Date());
@@ -109,7 +128,7 @@ export default function Home() {
       document.removeEventListener("visibilitychange", refreshDate);
       unsubscribe();
     };
-  }, [reload, refresh]);
+  }, [reload, refresh, leave]);
 
   async function apply(pending: Promise<WorkspaceSnapshot>) {
     await pending;

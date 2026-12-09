@@ -1,7 +1,7 @@
 // PR 검토에서 나온 지적을 다시 확인한다: 체크 항목 재시도·동시 수정, 좁은 화면의 달력과 체크리스트,
 // 일정 직접 링크의 월 이동, 목록·필터 복귀, 직원별 사이드바, 내가 보낸 메시지 표시,
 // 완료·삭제 확인 도중 다른 창에서 값이 바뀌거나 변경 알림을 놓친 경우,
-// 저장소가 일시적으로 실패했을 때 입력하던 체크 항목 문구의 보존.
+// 저장소가 일시적으로 실패했을 때 입력하던 체크 항목 문구의 보존, 계정이 바뀐 뒤 이전 직원 화면의 닫힘.
 import assert from 'node:assert/strict';
 import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
@@ -740,6 +740,34 @@ async function recoverStorage(page) {
   await main(page).getByRole('region', { name: '체크리스트' }).waitFor();
 }
 
+/**
+ * skip번 뒤의 저장소 열기를 응답 없이 붙잡아 둔다. 읽는 중인 화면을 확인한 뒤 window.failHeldOpens()를 부르면
+ * 붙잡은 열기와 그 뒤의 열기가 모두 실패하고, window.restoreStorage()를 부르면 저장소가 다시 열린다.
+ */
+async function holdOpens(page, skip = 0) {
+  await page.evaluate(skip => {
+    const original = IDBFactory.prototype.open;
+    const denied = () => new DOMException('Storage unavailable in this test', 'InvalidStateError');
+    const held = [];
+    let pass = skip;
+    let failing = false;
+    window.heldOpens = () => held.length;
+    window.failHeldOpens = () => {
+      failing = true;
+      for (const request of held.splice(0)) request.onerror?.(new Event('error'));
+    };
+    window.restoreStorage = () => { IDBFactory.prototype.open = original; };
+    IDBFactory.prototype.open = function (...args) {
+      if (args[0] !== 'work-os-demo') return original.apply(this, args);
+      if (pass > 0) { pass -= 1; return original.apply(this, args); }
+      if (failing) throw denied();
+      const request = { error: denied() };
+      held.push(request);
+      return request;
+    };
+  }, skip);
+}
+
 const storageDenied = '이 브라우저에서 사이트 저장소에 접근할 수 없습니다.';
 
 async function draftSurvivesStorageFailure(page) {
@@ -849,7 +877,6 @@ async function draftStaysWithItsAuthor(page) {
   const checks = main(page).getByRole('region', { name: '업무 상세' }).getByRole('region', { name: '체크리스트' });
   const draft = checks.getByRole('textbox', { name: '추가할 체크 항목' });
   const add = checks.getByRole('button', { name: '추가', exact: true });
-  const retry = checks.getByRole('button', { name: '다시 시도' });
   const denied = checks.getByRole('alert').filter({ hasText: storageDenied });
   const before = await savedChecklist(page, task);
   const secret = '분배기 출력 2번 단자 재확인';
@@ -879,31 +906,63 @@ async function draftStaysWithItsAuthor(page) {
   assert.equal(await shows(secret), false);
   assert.deepEqual(await savedChecklist(page, task), before);
 
-  // 다른 탭에서 계정이 바뀐 것을 이 탭이 알지 못한 채 다시 시도하면, 저장하지 않고 바뀐 계정의 화면으로 넘어간다.
-  await failAdd();
+  // 다른 탭에서 이 업무를 볼 수 없는 직원으로 계정이 바뀐 것을 이 탭이 모르는 채 저장하면, 저장 단계가 계정
+  // 불일치를 확인하는 즉시 이전 직원의 화면을 닫는다. 새 계정을 읽지 못해도, 다시 시도를 누르기 전에도 닫혀 있다.
+  const title = '스튜디오 B 신호 분배 구성 확인';
+  await draft.fill(secret);
   // 다른 탭의 계정 변경 신호와 창 복귀 때의 재조회를 끊어, 이 탭이 계정 변경을 모르는 상태를 만든다.
   await page.evaluate(() => window.muteChangeSignals());
   const other = await page.context().newPage();
   other.setDefaultTimeout(10000);
   await other.goto(target);
   await other.getByRole('heading', { name: /김도현/, level: 1 }).waitFor();
-  await switchAccount(other, '김도현', '한서윤');
+  await switchAccount(other, '김도현', '조아영');
   await other.close();
   await page.waitForTimeout(300);
   assert.equal(await draft.inputValue(), secret);
-  // 거절된 뒤의 재조회가 한 번 실패해도 저장되지 않고, 다음 시도에서 바뀐 계정으로 넘어간다.
-  await failOpens(page, 1, 1);
-  await retry.click();
-  await checks.getByRole('alert').filter({ hasText: '사용 중인 계정이 변경되었습니다.' }).waitFor();
+  assert.equal(await shows(title), true);
+  await page.getByRole('button', { name: '김도현 계정 메뉴' }).first().waitFor();
+
+  const wholePage = page.locator('main.load-state');
+  const screen = async () => ({
+    detail: await page.getByRole('region', { name: '업무 상세' }).count(),
+    editor: await page.getByRole('region', { name: '체크리스트' }).count(),
+    draft: await shows(secret),
+    title: await shows(title),
+    account: await shows('김도현'),
+    loading: await wholePage.getByRole('status').filter({ hasText: '불러오는 중' }).count(),
+    failed: await wholePage.getByRole('alert').filter({ hasText: storageDenied }).count(),
+    retry: await wholePage.getByRole('button', { name: '다시 시도' }).count(),
+  });
+  const closed = { detail: 0, editor: 0, draft: false, title: false, account: false };
+  // 저장 단계의 열기만 통과시키고, 거절 뒤에 이어지는 재조회는 붙잡아 둔다.
+  await holdOpens(page, 1);
+  await add.click();
+  await page.waitForFunction(() => window.heldOpens() > 0);
+  await page.waitForTimeout(300);
+  const whileReading = await screen();
+  // 붙잡아 둔 재조회를 실패시킨다. 사용자는 아직 ‘다시 시도’를 누르지 않았다.
+  await page.evaluate(() => window.failHeldOpens());
   await page.waitForTimeout(500);
+  const afterFailure = await screen();
+  assert.deepEqual(afterFailure, { ...closed, loading: 0, failed: 1, retry: 1 },
+    '거절 뒤의 재조회가 실패해도 이전 직원의 업무 본문·편집기·초안·계정 메뉴가 남지 않고 오류·재시도 화면이 보인다');
+  assert.deepEqual(whileReading, { ...closed, loading: 1, failed: 0, retry: 0 },
+    '새 계정을 읽는 동안에는 이전 직원의 화면 대신 로딩 화면이 보인다');
+
+  // 저장소가 복구되면 현재 계정의 권한으로 열린다. 조아영은 이 업무를 열 수 없고, 초안은 저장되지 않았다.
   await page.evaluate(() => window.restoreStorage());
   assert.deepEqual(await savedChecklist(page, task), before);
-  if (await retry.count()) await retry.click();
-  await page.getByRole('heading', { name: /한서윤/, level: 1 }).waitFor();
+  assert.deepEqual(await screen(), afterFailure, '저장소가 복구되어도 다시 시도를 누르기 전에는 화면이 그대로다');
+  await wholePage.getByRole('button', { name: '다시 시도' }).click();
+  await page.getByRole('heading', { name: /조아영/, level: 1 }).waitFor();
+  assert.equal(hash(page), '');
   assert.equal(await shows(secret), false);
   await go(page, '#tasks/' + task);
-  await main(page).getByRole('region', { name: '업무 상세' }).waitFor();
-  assert.equal(await shows(secret), false, '바뀐 계정의 같은 업무에 초안이 보이지 않는다');
+  await main(page).getByRole('heading', { name: '이 화면을 열 수 없습니다' }).waitFor();
+  assert.equal(await page.getByRole('region', { name: '업무 상세' }).count(), 0);
+  assert.equal(await shows(title), false, '바뀐 계정은 같은 업무에 접근할 수 없다');
+  assert.equal(await shows(secret), false, '바뀐 계정에 초안이 보이지 않는다');
   assert.deepEqual(await savedChecklist(page, task), before);
 }
 
@@ -916,6 +975,6 @@ const scenarios = [
   ['320px: 남은 체크 항목이 있는 완료는 개수 확인 후 저장, 다른 창에서 문구가 바뀐 항목은 확인 후 삭제', narrow, completionAndRemovalConfirm],
   ['두 창: 누르던 확인은 바뀐 값을 승인하지 않음, 변경 알림을 놓쳐도 다시 읽은 값으로 확인', desktop, confirmAgainstOtherWindow],
   ['저장소 오류: 저장과 재조회가 연달아 실패해도 추가·수정 초안 유지, 고친 문구로 한 건만 저장', desktop, draftSurvivesStorageFailure],
-  ['저장소 오류 뒤 계정이 바뀌면 초안이 다른 직원에게 보이거나 저장되지 않음', desktop, draftStaysWithItsAuthor],
+  ['계정이 바뀌면 초안이 다른 직원에게 보이거나 저장되지 않고, 저장 단계가 확인하는 즉시 이전 직원의 화면을 닫음', desktop, draftStaysWithItsAuthor],
 ];
 await runBrowserScenarios(import.meta.url, scenarios);

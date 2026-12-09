@@ -46,6 +46,7 @@ const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
 const REFRESH = "work-os:refresh";
+const ACCOUNT = "work-os:account";
 const BLOBS = "attachmentBlobs";
 const STORES = ["configuration", "employees", "activity", BLOBS];
 
@@ -87,6 +88,17 @@ function storageError(cause: unknown): Error {
  */
 export function isStorageFailure(error: unknown): boolean {
   return error instanceof Error && storageFailures.has(error);
+}
+
+const accountMismatches = new WeakSet<Error>();
+
+/**
+ * 명령을 보낸 직원이 이 브라우저에서 지금 사용 중인 계정이 아니어서 거절된 오류인지 알려 준다. 다른 창에서
+ * 계정을 바꾸거나 로그아웃했는데 이 창이 그 알림을 놓친 경우다. 이 오류가 나면 이 창이 그리던 화면은 더 이상
+ * 현재 계정의 것이 아니므로, 구독자에게 알려(subscribeWorkspace의 onAccountChange) 화면을 닫게 한다.
+ */
+export function isAccountMismatch(error: unknown): boolean {
+  return error instanceof Error && accountMismatches.has(error);
 }
 
 function storageMessage(cause: unknown): string {
@@ -303,6 +315,9 @@ async function withStoredWorkspace<T>(
       tx.onabort = () => reject(commandError ?? storageError(tx.error));
     });
   } catch (cause) {
+    // 계정 확인은 모두 이 트랜잭션 안에서 하므로, 어느 명령이 거절되든 여기서 한 번 알린다. 호출한 화면이
+    // 거절을 받기 전에 구독자가 먼저 화면을 닫는다.
+    if (isAccountMismatch(cause)) window.dispatchEvent(new Event(ACCOUNT));
     throw cause instanceof DOMException ? storageError(cause) : cause;
   } finally {
     db.close();
@@ -360,7 +375,9 @@ function activeEmployee(data: DemoData): StoredEmployee | null {
 function requireActor(data: DemoData, actorId: string): StoredEmployee {
   const actor = activeEmployee(data);
   if (!actor || actor.id !== actorId) {
-    throw new Error("사용 중인 계정이 변경되었습니다. 현재 계정을 확인하고 다시 시도해 주세요.");
+    const error = new Error("사용 중인 계정이 변경되었습니다. 현재 계정을 확인하고 다시 시도해 주세요.");
+    accountMismatches.add(error);
+    throw error;
   }
   return actor;
 }
@@ -385,19 +402,24 @@ export function refreshWorkspace(): void {
 }
 /**
  * listener는 저장된 내용이 바뀌었을 때(이 창·다른 창의 저장, 창 복귀), onRefresh는 화면이 확인용 재조회를
- * 요청했을 때 불린다. onRefresh를 주지 않으면 둘을 같게 다룬다.
+ * 요청했을 때, onAccountChange는 명령이 계정 불일치로 거절되었을 때(isAccountMismatch) 불린다.
+ * 뒤의 둘을 주지 않으면 listener와 같게 다룬다.
  */
-export function subscribeWorkspace(listener: () => void, onRefresh: () => void = listener): () => void {
+export function subscribeWorkspace(
+  listener: () => void, onRefresh: () => void = listener, onAccountChange: () => void = listener,
+): () => void {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === SESSION || event.key === REVISION) listener();
   };
   window.addEventListener(CHANGE, listener);
   window.addEventListener(REFRESH, onRefresh);
+  window.addEventListener(ACCOUNT, onAccountChange);
   window.addEventListener("storage", onStorage);
   window.addEventListener("focus", listener);
   return () => {
     window.removeEventListener(CHANGE, listener);
     window.removeEventListener(REFRESH, onRefresh);
+    window.removeEventListener(ACCOUNT, onAccountChange);
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("focus", listener);
   };
