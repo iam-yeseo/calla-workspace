@@ -124,7 +124,7 @@
 .ws-row-label { flex: 1; min-width: 0; }
 .ws-row-label strong, .ws-reset strong { font-size: 14px; font-weight: 650; }
 .ws-row-label small, .ws-reset small { font-size: 12px; color: var(--ws-muted); }
-.ws-phase { font-size: 11px; color: #626a7a; white-space: nowrap; }
+.ws-phase { font-size: 12px; color: #626a7a; white-space: nowrap; }
 .ws-row-arrow { color: #8b929e; }
 .ws-profile-card { border: 1px solid var(--ws-line); border-radius: 10px; padding: 20px; }
 .ws-person { display: flex; gap: 12px; align-items: center; }
@@ -165,7 +165,7 @@
   .ws-sidebar { display: none; }
   .ws-shell .ws-main, .ws-shell[data-sidebar="collapsed"] .ws-main { margin-left: 0; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .ws-header { height: 56px; padding: 0 8px 0 16px; }
-  .ws-header-brand { display: inline-flex; }
+  .ws-header-brand { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin-left: -6px; }
   .ws-header-title { gap: 8px; }
   .ws-header-title strong { font-size: var(--font-size-heading-xsmall); }
   .ws-content { padding: 16px 16px 24px; }
@@ -186,6 +186,9 @@
   .ws-tab-icon { position: relative; display: grid; place-items: center; }
   .ws-tab-icon .ws-count { position: absolute; top: -6px; left: 14px; box-shadow: 0 0 0 2px #fff; }
   .ws-page-title { margin-bottom: 20px; }
+  /* 같은 제목을 숨긴 뒤 비게 된 제목 줄의 여백을 없앤다. */
+  .nt-heading:has(> .mobile-title-dup) { margin-bottom: 0; }
+  .org-workspace > .mobile-title-dup + .org-menu { margin-top: 0; }
   /* 대화·스레드·상세·작성 화면: 하단 탭과 공통 헤더를 숨기고 화면 안의 뒤로 가기를 쓴다. */
   .ws-shell[data-depth="detail"] .ws-mobile-nav, .ws-shell[data-depth="detail"] .ws-header { display: none; }
   .ws-shell[data-depth="detail"] .ws-main { padding-bottom: env(safe-area-inset-bottom); }
