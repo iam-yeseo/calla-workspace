@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { CheckCheck, ClipboardCheck, FileText, ImageOff, Link2, ListTree, MessageSquare, MoreHorizontal, PencilLine, Reply, SmilePlus, Trash2 } from "lucide-react";
+import { ClipboardCheck, FileText, ImageOff, Link2, ListTree, MessageSquare, MoreHorizontal, PencilLine, Reply, SmilePlus, Trash2 } from "lucide-react";
 import type { VisibleMessage } from "../lib/activity";
 import { isPreviewableImage, REACTION_EMOJIS, type AttachmentMeta } from "../lib/messenger-types";
 import type { CatalogEntry, Employee, WorkspaceSnapshot } from "../lib/workspace";
 import { Dialog } from "./Dialog";
 import { attachmentDescription } from "./attachment-format";
 import { employeeDetail } from "./messenger-employee-label";
+import { authorDetail, type NameDetail } from "./messenger-display";
 import "./message-controls.css";
 
 interface RowProps {
@@ -18,6 +19,13 @@ interface RowProps {
   replyTo?: VisibleMessage;
   highlighted?: boolean;
   inThread?: boolean;
+  /** 바로 앞 말풍선과 같은 사람이 이어 보낸 메시지. 아바타와 이름을 다시 그리지 않는다. */
+  grouped?: boolean;
+  /** 같은 분에 이어 보낸 묶음에서는 마지막 말풍선에만 시간을 보여 준다. */
+  showTime?: boolean;
+  /** 1:1 대화에서는 읽은 사람 수 대신 읽음 여부만 보여 준다. */
+  direct?: boolean;
+  nameDetail?: NameDetail;
   onReply: () => void;
   onThread: () => void;
   onTask: () => void;
@@ -83,17 +91,24 @@ function Attachment({ item, actorId, messageId, load }: {
   </div>;
 }
 
+// 좁은 화면에서는 ‘메시지 메뉴’ 버튼을 숨기고 말풍선을 한 번 눌러 같은 메뉴를 연다.
+const tapsBubble = () => window.matchMedia("(max-width: 767px)").matches;
+
 export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [], replyTo, highlighted = false, inThread = false,
+  grouped = false, showTime = true, direct = false, nameDetail,
   onReply, onThread, onEdit, onTask, onDelete, onReact, onAttachment, onOpenTask }: RowProps) {
   const [menu, setMenu] = useState<"actions" | "emoji" | null>(null);
+  const [fromBubble, setFromBubble] = useState(false);
   const [placement, setPlacement] = useState({ left: 0, top: 0, maxHeight: 280, "--menu-origin": "top right" } as CSSProperties & { "--menu-origin": string });
   const [deleting, setDeleting] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const button = useRef<HTMLButtonElement>(null);
+  const bubble = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
+  const openAtPress = useRef(false);
   const menuId = useId();
   const current = workspace.current;
   const author = workspace.employees.find(person => person.id === message.authorId);
@@ -103,9 +118,10 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
   const reactionCounts = new Map<string, number>();
   for (const reaction of message.reactions) reactionCounts.set(reaction.emoji, (reactionCounts.get(reaction.emoji) ?? 0) + 1);
   const selected = (emoji: string) => message.reactions.some(item => item.emoji === emoji && item.employeeId === current?.id);
+  const detail = nameDetail ? authorDetail(author, workspace.departments, nameDetail) : "";
 
-  function openMenu(next: "actions" | "emoji") {
-    setError(""); setMenu(next);
+  function openMenu(next: "actions" | "emoji", viaBubble = fromBubble) {
+    setError(""); setFromBubble(viaBubble); setMenu(next);
   }
   function closeMenu() {
     setMenu(null); button.current?.focus({ preventScroll: true });
@@ -114,20 +130,25 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
     if (!menu) return;
     const viewport = window.visualViewport;
     const place = () => {
-      const trigger = button.current?.getBoundingClientRect();
+      // 말풍선을 눌러 열었으면 말풍선 아래에, 버튼으로 열었으면 버튼 아래에 펼친다.
+      const trigger = (fromBubble ? bubble.current : button.current)?.getBoundingClientRect();
       const element = popup.current;
       if (!trigger || !element) return;
       const start = (viewport?.offsetTop ?? 0) + 6;
       const end = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 6;
       const maxHeight = Math.max(1, end - start);
       const height = Math.min(element.scrollHeight + 2, maxHeight);
-      const preferred = trigger.bottom + height + 2 <= end ? trigger.bottom + 2 : trigger.top - height - 2;
+      const gap = fromBubble ? 4 : 2;
+      const preferred = trigger.bottom + height + gap <= end ? trigger.bottom + gap : trigger.top - height - gap;
       const top = Math.max(start, Math.min(end - height, preferred));
       const leftEdge = (viewport?.offsetLeft ?? 0) + 4;
       const rightEdge = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 4;
-      const left = Math.max(leftEdge, Math.min(trigger.right, rightEdge) - element.offsetWidth);
-      // 버튼 위로 펼쳐지면 아래 모서리에서, 아래로 펼쳐지면 위 모서리에서 자란다.
-      const origin = top < trigger.top ? "bottom right" : "top right";
+      // 동료 말풍선은 왼쪽 모서리에, 내 말풍선과 버튼은 오른쪽 모서리에 맞춘다.
+      const alignStart = fromBubble && !own;
+      const left = alignStart ? Math.max(leftEdge, Math.min(trigger.left, rightEdge - element.offsetWidth))
+        : Math.max(leftEdge, Math.min(trigger.right, rightEdge) - element.offsetWidth);
+      // 위로 펼쳐지면 아래 모서리에서, 아래로 펼쳐지면 위 모서리에서 자란다.
+      const origin = (top < trigger.top ? "bottom" : "top") + (alignStart ? " left" : " right");
       setPlacement(previous => previous.left === left && previous.top === top && previous.maxHeight === maxHeight
         && previous["--menu-origin"] === origin ? previous : { left, top, maxHeight, "--menu-origin": origin });
     };
@@ -142,13 +163,14 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
       viewport?.removeEventListener("resize", place);
       viewport?.removeEventListener("scroll", place);
     };
-  }, [menu]);
+  }, [menu, fromBubble, own]);
   useEffect(() => {
     if (!menu) return;
     const container = anchor.current;
     container?.querySelector<HTMLButtonElement>(".mr-options button:not(:disabled)")?.focus({ preventScroll: true });
     function outside(event: PointerEvent) {
-      if (event.target instanceof Node && !container?.contains(event.target)) setMenu(null);
+      // 말풍선을 다시 누르면 말풍선 쪽에서 닫는다. 여기서 먼저 닫으면 같은 누름이 메뉴를 다시 연다.
+      if (event.target instanceof Node && !container?.contains(event.target) && !bubble.current?.contains(event.target)) setMenu(null);
     }
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -171,59 +193,76 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
   }
 
   if (!current) return null;
+  const readers = workspace.employees.filter(person => readerIds.has(person.id)).map(person => person.name).join(", ");
+  const under = !deleted && (reactionCounts.size > 0 || linkedTasks.length > 0) || (replyCount > 0 && !inThread);
   return <article className="mr-row" aria-label={deleted ? "삭제된 메시지" : (author?.name ?? "직원") + " 메시지"} data-message-id={message.id}
+    data-own={own || undefined} data-grouped={grouped || undefined} data-deleted={deleted || undefined} data-menu={menu ? "open" : undefined}
     data-highlighted={highlighted || undefined} onContextMenu={event => {
       if (deleted || (event.target instanceof HTMLElement && event.target.closest("button,input,textarea,dialog"))) return;
-      event.preventDefault(); openMenu("actions");
+      event.preventDefault(); openMenu("actions", tapsBubble());
     }}>
-    <span className="ws-avatar mr-avatar" data-color={author?.avatar} aria-hidden="true">{author?.name.slice(0, 1) ?? "직"}</span>
+    {!own && <span className="ws-avatar mr-avatar" data-color={author?.avatar} data-empty={grouped || deleted || undefined} aria-hidden="true">
+      {grouped || deleted ? "" : author?.name.slice(0, 1) ?? "직"}</span>}
     <div className="mr-main">
-      <div className="mr-byline"><strong>{author?.name ?? "직원"}</strong><time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>
-        {!deleted && message.editedAt && <small>수정됨</small>}</div>
-      {deleted ? <p className="mr-deleted">삭제된 메시지</p> : <>
-        {replyTo && <div className="mr-quote"><Reply size={13} /><span>{replyTo.deletedAt ? "삭제된 메시지" : replyTo.body || "첨부 메시지"}</span></div>}
-        {message.body && <p className="mr-body">{messageText(message, workspace.employees, workspace.departments)}</p>}
-        {message.attachments.length > 0 && <div className="mr-attachments">{message.attachments.map(item =>
-          <Attachment key={item.id} item={item} actorId={current.id} messageId={message.id} load={onAttachment} />)}</div>}
-        {reactionCounts.size > 0 && <div className="mr-reactions">{[...reactionCounts].map(([emoji, count]) =>
+      {!own && !grouped && !deleted && <div className="mr-byline"><strong>{author?.name ?? "직원"}</strong>
+        {detail && <span className="mr-author-detail">{detail}</span>}</div>}
+      <div className="mr-line">
+        <div className="mr-bubble" ref={bubble} onPointerDown={() => { openAtPress.current = menu !== null; }} onClick={event => {
+          if (deleted || !tapsBubble()) return;
+          if (event.target instanceof Element && event.target.closest("button,a,input,textarea")) return;
+          if (window.getSelection()?.toString()) return;
+          if (openAtPress.current) setMenu(null); else openMenu("actions", true);
+        }}>
+          {deleted ? <p className="mr-deleted">삭제된 메시지</p> : <>
+            {replyTo && <div className="mr-quote"><Reply size={13} /><span>{replyTo.deletedAt ? "삭제된 메시지" : replyTo.body || "첨부 메시지"}</span></div>}
+            {message.attachments.length > 0 && <div className="mr-attachments">{message.attachments.map(item =>
+              <Attachment key={item.id} item={item} actorId={current.id} messageId={message.id} load={onAttachment} />)}</div>}
+            {message.body && <p className="mr-body">{messageText(message, workspace.employees, workspace.departments)}</p>}
+          </>}
+        </div>
+        <div className="mr-meta">
+          {own && !deleted && <span className="mr-read" title={readers}>
+            {direct ? (readerIds.size ? "읽음" : "안 읽음") : "읽음 " + readerIds.size + "명"}</span>}
+          <span className="mr-when">{!deleted && message.editedAt && <small>수정됨</small>}
+            <time className={showTime ? undefined : "mr-sr-only"} dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time></span>
+        </div>
+        {!deleted && <div className="mr-actions" ref={anchor} onKeyDown={event => {
+          if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu(); }
+          if (menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            const items = Array.from(anchor.current?.querySelectorAll<HTMLButtonElement>(".mr-options button:not(:disabled)") ?? []);
+            if (!items.length) return;
+            const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+            event.preventDefault();
+            items[(activeIndex + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+          }
+        }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
+          <button type="button" className="mr-more" aria-label="메시지 메뉴" title="메시지 메뉴" aria-expanded={Boolean(menu)} aria-controls={menu ? menuId : undefined} ref={button}
+            onClick={() => menu ? setMenu(null) : openMenu("actions", false)}><MoreHorizontal size={18} /></button>
+          {menu && <div ref={popup} className={"mr-options" + (menu === "emoji" ? " mr-emoji-options" : "")} style={placement} id={menuId}
+            role="group" aria-label={menu === "emoji" ? "이모지 선택" : "메시지 동작"}>
+            {menu === "actions" ? <>
+              <button type="button" onClick={() => act(onReply)}><Reply />답장</button>
+              {!inThread && <button type="button" onClick={() => act(onThread)}><ListTree />스레드 열기</button>}
+              <button type="button" onClick={() => openMenu("emoji")}><SmilePlus />이모지 반응</button>
+              <button type="button" onClick={() => act(onTask)}><ClipboardCheck />업무 생성</button>
+              {own && <><button type="button" onClick={() => act(onEdit)}><PencilLine />수정</button>
+                <button type="button" className="mr-danger" onClick={() => { closeMenu(); setDeleting(true); setError(""); }}><Trash2 />삭제</button></>}
+            </> : REACTION_EMOJIS.map(emoji => <button type="button" key={emoji} disabled={pending} aria-label={"반응 " + emoji + " · " + (emojiLabels[emoji] ?? emoji)}
+              aria-pressed={selected(emoji)} title={emojiLabels[emoji]} onClick={() => void react(emoji)}>{emoji}</button>)}
+          </div>}
+        </div>}
+      </div>
+      {under && <div className="mr-under">
+        {!deleted && reactionCounts.size > 0 && <div className="mr-reactions">{[...reactionCounts].map(([emoji, count]) =>
           <button type="button" key={emoji} aria-pressed={selected(emoji)} disabled={pending} onClick={() => void react(emoji)}>
             <span>{emoji + " " + count + "명"}</span><span className="mr-sr-only"> · {emojiLabels[emoji] ?? emoji} 반응</span>
           </button>)}</div>}
-        {linkedTasks.length > 0 && <div className="mr-tasks">{linkedTasks.map(task =>
-          <button type="button" key={task.id} onClick={() => onOpenTask(task.id)}><Link2 size={13} /><span>업무 · {task.title}</span></button>)}</div>}
-      </>}
-      {((replyCount > 0 && !inThread) || (own && !deleted)) && <div className="mr-foot">
         {replyCount > 0 && !inThread && <button className="mr-thread-link" type="button" onClick={onThread}><MessageSquare size={13} />답글 {replyCount}개</button>}
-        {own && !deleted && <span className="mr-read" title={workspace.employees.filter(person => readerIds.has(person.id)).map(person => person.name).join(", ")}>
-          <CheckCheck size={13} />읽음 {readerIds.size}명</span>}
+        {!deleted && linkedTasks.length > 0 && <div className="mr-tasks">{linkedTasks.map(task =>
+          <button type="button" key={task.id} onClick={() => onOpenTask(task.id)}><Link2 size={13} /><span>업무 · {task.title}</span></button>)}</div>}
       </div>}
       {!deleting && error && <p role="alert" className="mc-error">{error}</p>}
     </div>
-    {!deleted && <div className="mr-actions" ref={anchor} onKeyDown={event => {
-      if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu(); }
-      if (menu && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-        const items = Array.from(anchor.current?.querySelectorAll<HTMLButtonElement>(".mr-options button:not(:disabled)") ?? []);
-        if (!items.length) return;
-        const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
-        event.preventDefault();
-        items[(activeIndex + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
-      }
-    }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
-      <button type="button" className="mr-more" aria-label="메시지 메뉴" title="메시지 메뉴" aria-expanded={Boolean(menu)} aria-controls={menu ? menuId : undefined} ref={button}
-        onClick={() => menu ? setMenu(null) : openMenu("actions")}><MoreHorizontal size={18} /></button>
-      {menu && <div ref={popup} className={"mr-options" + (menu === "emoji" ? " mr-emoji-options" : "")} style={placement} id={menuId}
-        role="group" aria-label={menu === "emoji" ? "이모지 선택" : "메시지 동작"}>
-        {menu === "actions" ? <>
-          <button type="button" onClick={() => act(onReply)}><Reply />답장</button>
-          {!inThread && <button type="button" onClick={() => act(onThread)}><ListTree />스레드 열기</button>}
-          <button type="button" onClick={() => openMenu("emoji")}><SmilePlus />이모지 반응</button>
-          <button type="button" onClick={() => act(onTask)}><ClipboardCheck />업무 생성</button>
-          {own && <><button type="button" onClick={() => act(onEdit)}><PencilLine />수정</button>
-            <button type="button" className="mr-danger" onClick={() => { closeMenu(); setDeleting(true); setError(""); }}><Trash2 />삭제</button></>}
-        </> : REACTION_EMOJIS.map(emoji => <button type="button" key={emoji} disabled={pending} aria-label={"반응 " + emoji + " · " + (emojiLabels[emoji] ?? emoji)}
-          aria-pressed={selected(emoji)} title={emojiLabels[emoji]} onClick={() => void react(emoji)}>{emoji}</button>)}
-      </div>}
-    </div>}
     {deleting && own && !deleted && <Dialog title="메시지 삭제" onClose={() => { if (!pending) { setDeleting(false); setError(""); } }}>
       <div className="mr-delete-dialog">
         <p>메시지와 첨부파일을 삭제할까요? 삭제한 내용은 복구할 수 없습니다.</p>

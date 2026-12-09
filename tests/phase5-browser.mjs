@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { openMessageMenu, runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const desktop = { viewport: { width: 1440, height: 940 } };
 const mobile = devices['Pixel 7'];
@@ -70,7 +70,7 @@ async function threadNotifications(page) {
   await go(page, '#messenger/channel-sales');
   const rootId = await post(page, top);
   const root = message(page, rootId);
-  await root.getByRole('button', { name: '메시지 메뉴' }).click();
+  await openMessageMenu(root);
   await root.getByRole('button', { name: '스레드 열기' }).click();
   const replyId = await post(page, reply, true);
   await expectCount(page, senderBefore);

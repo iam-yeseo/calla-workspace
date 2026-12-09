@@ -283,6 +283,8 @@ export function buildActivitySeed(instant: Date, seoulDay: string): ActivityData
     { ...message("msg-dm-spec-reply", "dm-sales-tech", "emp-tech",
       "콘솔 출력은 여유가 있습니다. 조정실 쪽 단자만 확인해서 도면과 함께 보내드릴게요.", 18),
       replyToId: "msg-dm-spec" },
+    { ...message("msg-group-invite", "group-field-demo", "emp-sales", "", 1700),
+      system: { kind: "invite", targetIds: ["emp-tech", "emp-rental-lead", "emp-install-lead"] } },
     message("msg-group-cable", "group-field-demo", "emp-install-lead",
       "쇼룸 바닥 케이블 덮개를 설치했습니다. 장비 반입은 동쪽 출입문을 이용해 주세요.", 1660, ["emp-sales", "emp-tech"]),
     { ...message("msg-group-demo", "group-field-demo", "emp-rental-lead",

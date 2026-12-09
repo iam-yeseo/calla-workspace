@@ -19,8 +19,8 @@ import {
 import { addTask, changeTaskChecklist, changeTaskStatus, addWorkLog, changeWorkLog } from "./task-commands";
 import type { ChecklistChange, CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskStatusInput } from "./task-types";
 import {
-  appendMessage, attachmentMetadata, directConversation, groupConversation, reactToMessage,
-  readMessages, removeMessage, reviseMessage, taskSource, type MessengerContext,
+  appendMessage, attachmentMetadata, directConversation, groupConversation, inviteMembers, leaveGroup, reactToMessage,
+  readMessages, recordDepartmentMove, removeMessage, reviseMessage, taskSource, type MessengerContext,
 } from "./messenger-commands";
 import type { CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
 import {
@@ -41,7 +41,8 @@ export type {
 
 const DATABASE = "work-os-demo";
 // v6: 체크리스트 진행률. 버전을 올려 체크리스트를 모르는 이전 버전 탭이 같은 저장소에 쓰지 못하게 한다.
-const DATABASE_VERSION = 6;
+// v7: 그룹 초대·나가기와 안내 메시지. 이전 버전 탭은 초대 시각 이후만 보여 주는 규칙을 모르므로 함께 쓰지 못하게 한다.
+const DATABASE_VERSION = 7;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";
 const CHANGE = "work-os:change";
@@ -531,16 +532,25 @@ export async function resetDemo(actorId: string): Promise<WorkspaceSnapshot> {
 
 async function changeWorkspace(
   actorId: string,
-  command: (data: DemoData, actor: StoredEmployee, tx: IDBTransaction) => void,
+  command: (data: WorkspaceData, actor: StoredEmployee, tx: IDBTransaction) => void,
 ): Promise<WorkspaceSnapshot> {
   await withWorkspace("readwrite", (data, tx) => command(data, requireActor(data, actorId), tx));
   publishChange();
   return loadWorkspace();
 }
 
+// 부서 채널의 구성원은 직원의 현재 소속으로 정해지므로, 소속이 바뀐 저장과 같은 트랜잭션에서 안내를 남긴다.
+function noteDepartmentMove(data: WorkspaceData, tx: IDBTransaction, employeeId: string, from: string | null, to: string | null) {
+  if (recordDepartmentMove(data.activity, employeeId, from, to)) {
+    tx.objectStore("activity").put({ id: "workspace", value: data.activity });
+  }
+}
+
 export function createEmployee(actorId: string, input: EmployeeInput): Promise<WorkspaceSnapshot> {
   return changeWorkspace(actorId, (data, actor, tx) => {
-    tx.objectStore("employees").add(changedEmployee(data, actor, null, input));
+    const created = changedEmployee(data, actor, null, input);
+    tx.objectStore("employees").add(created);
+    noteDepartmentMove(data, tx, created.id, null, created.departmentId);
   });
 }
 
@@ -548,7 +558,11 @@ export function updateEmployee(
   actorId: string, employeeId: string, input: EmployeeInput, expected?: EmployeeInput,
 ): Promise<WorkspaceSnapshot> {
   return changeWorkspace(actorId, (data, actor, tx) => {
-    tx.objectStore("employees").put(changedEmployee(data, actor, employeeId, input, expected));
+    const previous = data.employees.find(person => person.id === employeeId);
+    const next = changedEmployee(data, actor, employeeId, input, expected);
+    tx.objectStore("employees").put(next);
+    // 비활성 직원도 부서 채널의 참여자 목록에 남으므로 계정 상태가 아니라 소속이 바뀔 때만 안내를 남긴다.
+    if (previous) noteDepartmentMove(data, tx, next.id, previous.departmentId, next.departmentId);
   });
 }
 
@@ -594,6 +608,14 @@ export function ensureDirectConversation(actorId: string, peerId: string): Promi
 
 export function createGroupConversation(actorId: string, input: CreateGroupInput): Promise<string> {
   return changeActivity(actorId, context => groupConversation(context, input));
+}
+
+export async function inviteGroupMembers(actorId: string, conversationId: string, memberIds: readonly string[]): Promise<void> {
+  await changeActivity(actorId, context => inviteMembers(context, conversationId, memberIds));
+}
+
+export function leaveGroupConversation(actorId: string, conversationId: string): Promise<void> {
+  return changeActivity(actorId, (context, blobs) => leaveGroup(context, conversationId, blobs));
 }
 
 export function sendMessage(actorId: string, input: SendMessageInput): Promise<string> {

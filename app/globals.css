@@ -189,6 +189,8 @@ button:disabled{cursor:default}
    (아래로 밀었다 올리면 맨 아래 스크롤 위치가 흔들리므로 크기만 바꾼다.) */
 .ms-conversation,.ms-search-pane,.ms-welcome{animation:fade-in 200ms ease backwards}
 .ms-feed-entry[data-new]{transform-origin:left bottom;animation:pop-in 240ms var(--ease-out) backwards}
+.ms-feed-entry[data-new]:has(.mr-row[data-own]){transform-origin:right bottom}
+.ms-feed-entry[data-new]:has(.ms-system){transform-origin:center bottom}
 .mr-reactions>*,.mc-file{animation:pop-in 180ms var(--ease-out) backwards}
 /* 멘션 목록은 입력란 바로 위에서 올라온다. */
 .mc-mention-menu{transform-origin:left bottom;transition:opacity 140ms var(--ease-out),transform 140ms var(--ease-out)}

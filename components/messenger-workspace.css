@@ -83,11 +83,18 @@
 .ms-room-title small, .ms-header-secondary { color: var(--muted); font-size: 12px; }
 .ms-header-secondary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-header-search, .ms-thread-close { margin-left: auto; }
+.ms-pane-header .ms-header-settings { margin-left: -6px; }
 .ms-workspace .ms-mobile-back { display: none; }
 .ms-result-back { display: flex; flex: none; align-items: center; gap: 5px; min-height: 34px; padding-inline: 18px; background: var(--ms-panel); color: var(--muted); font-size: 12px; }
 .ms-feed { flex: 1; min-height: 0; overflow-y: auto; overflow-x: clip; overscroll-behavior: contain; padding: 12px 12px 16px; scrollbar-width: thin; }
 .ms-date-divider { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 7px 5px 12px; color: var(--muted); font-size: 12px; }
 .ms-date-divider::before, .ms-date-divider::after { flex: 1; height: 1px; background: var(--border); content: ""; }
+/* 초대·입장·나가기 안내는 말풍선이 아니라 가운데 알약 모양으로 둔다. */
+.ms-feed .ms-system { display: flex; justify-content: center; margin: 12px 0 4px; padding: 0 8px; }
+.ms-system span {
+  max-width: 100%; padding: 4px 12px; border-radius: 999px; background: var(--surface);
+  color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; overflow-wrap: anywhere;
+}
 .ms-thread-divider { margin: 10px 4px 2px; padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; font-weight: 600; }
 .ms-compose-note, .ms-feedback { flex: none; margin: 0; padding: 10px 16px; background: var(--surface); color: var(--muted); font-size: 13px; }
 .ms-feedback { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #943b45; }
@@ -121,9 +128,36 @@
 .ms-people small { color: var(--muted); }
 .ms-people input { margin-left: auto; margin-right: 6px; accent-color: var(--primary); }
 .ms-error { margin-top: 10px; color: #943b45; }
-.ms-create .dialog-buttons .primary-button { color: white; background: var(--primary); }
-.ms-create .dialog-buttons .primary-button:disabled { opacity: .5; }
-.ms-create .dialog-buttons .quiet-button { border: 1px solid var(--border); background: white; }
+.ms-settings { display: grid; gap: 18px; padding: 18px 24px 22px; outline: none; }
+.ms-settings :is(h3, p) { margin: 0; }
+.ms-settings form { display: grid; gap: 0; }
+.ms-settings .ms-field { margin-top: 0; }
+.ms-settings .ms-selection-count { margin-top: 10px; }
+.ms-settings-group { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.ms-settings-group legend, .ms-settings-group h3 { padding: 0; margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 630; }
+.ms-settings-group label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.ms-settings-group label:hover { background: var(--surface); }
+.ms-settings-group input { width: 18px; height: 18px; accent-color: var(--primary); }
+.ms-settings-note { color: var(--muted); font-size: 12px; }
+.ms-settings-group .ms-settings-note { padding: 2px 6px 0; }
+.ms-member-list { display: grid; gap: 2px; max-height: min(30dvh, 250px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ms-member-list li { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 6px; }
+.ms-member-list strong, .ms-member-list small { display: block; }
+.ms-member-list strong { font-size: 14px; font-weight: 610; }
+.ms-member-list small { color: var(--muted); font-size: 12px; }
+.ms-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ms-settings .ms-settings-actions button {
+  display: inline-flex; flex: 1 1 140px; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 7px; background: white; color: var(--text); font-size: 14px; font-weight: 600;
+}
+.ms-settings .ms-settings-actions button:hover { background: var(--surface); }
+.ms-settings .ms-settings-actions .ms-leave { color: #a33a3e; }
+.ms-leave-text { font-size: 15px; font-weight: 620; }
+.ms-settings .dialog-buttons .quiet-button { gap: 5px; }
+.ms-settings .dialog-buttons .primary-button.ms-leave-confirm { background: #a33a3e; }
+:is(.ms-create, .ms-settings) .dialog-buttons .primary-button { color: white; background: var(--primary); }
+:is(.ms-create, .ms-settings) .dialog-buttons .primary-button:disabled { opacity: .5; }
+:is(.ms-create, .ms-settings) .dialog-buttons .quiet-button { border: 1px solid var(--border); background: white; }
 
 @media (min-width: 768px) and (max-width: 1279px) {
   .ms-workspace[data-screen="thread"] { grid-template-columns: minmax(0, 1.2fr) minmax(265px, 1fr); }
@@ -164,7 +198,7 @@
   .ms-category { padding-top: 8px; }
   .ms-search-content { padding: 14px; }
   .ms-feed { padding: 8px 6px; }
-  .ms-create { padding: 16px; }
+  .ms-create, .ms-settings { padding: 16px; }
 }
 .ms-workspace[data-compact="true"] .ms-feed { padding-block: 3px; }
 .ms-workspace[data-compact="true"] .ms-pane-top:has(.ms-result-back) { display: flex; border-bottom: 1px solid var(--border); }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { openMessageMenu, runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const channel = 'channel-sales';
 const rootText = '무선 마이크 납품 시연 B-301';
@@ -12,7 +12,7 @@ const byId = (page, id) => rows(page).and(page.locator(`[data-message-id="${id}"
 const byText = (page, text) => rows(page).filter({ hasText: text });
 
 async function action(row, name) {
-  await row.getByRole('button', { name: '메시지 메뉴' }).click();
+  await openMessageMenu(row);
   await row.getByRole('button', { name, exact: true }).click();
 }
 
@@ -62,7 +62,7 @@ export async function runSalesThread(page) {
   const received = byId(page, rootId);
   await received.getByText(rootText, { exact: true }).waitFor();
   await channelUnread.and(page.getByLabel(beforeOpening, {exact:true})).waitFor({state:'hidden'});
-  await received.getByRole('button', { name: '메시지 메뉴' }).click();
+  await openMessageMenu(received);
   for (const name of ['수정', '삭제']) {
     assert.equal(await received.getByRole('button', { name, exact: true }).count(), 0);
   }

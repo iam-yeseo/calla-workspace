@@ -1,4 +1,4 @@
-import { canOpenTaskSource, canReadConversation, canReadTask, canReadWorkLog } from "./permissions";
+import { canOpenTaskSource, canReadConversation, canReadMessage, canReadTask, canReadWorkLog } from "./permissions";
 import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissions";
 import { buildActivitySeed } from "./activity-seed";
 import type { AttachmentMeta } from "./messenger-types";
@@ -28,6 +28,13 @@ interface TaskRecord {
 
 type ConversationRecord = ConversationAccess & { title: string; requestId?: string };
 
+/** 초대·입장·나가기 안내. 작성자(authorId)가 초대한 사람 또는 들어오거나 나간 사람이다. */
+export interface SystemNotice {
+  kind: "invite" | "join" | "leave";
+  /** 초대받은 직원. invite에만 쓴다. */
+  targetIds?: string[];
+}
+
 interface MessageRecord extends MessageAccess {
   authorId: string;
   body: string;
@@ -40,6 +47,8 @@ interface MessageRecord extends MessageAccess {
   reactions?: { employeeId: string; emoji: string }[];
   attachments?: AttachmentMeta[];
   requestId?: string;
+  /** 있으면 사람이 쓴 메시지가 아니라 대화방 안내다. 본문·읽음·반응·답글이 없다. */
+  system?: SystemNotice;
 }
 
 export interface VisibleEvent {
@@ -116,6 +125,7 @@ export interface VisibleMessage {
   mentionIds: string[];
   attachments: AttachmentMeta[];
   reactions: { employeeId: string; emoji: string }[];
+  system: { kind: SystemNotice["kind"]; targetIds: string[] } | null;
 }
 
 export interface ActivitySnapshot {
@@ -157,8 +167,15 @@ interface DirectoryEntry {
   name: string;
 }
 
-function projectMessages(data: ActivityData, channels: Map<string, ConversationRecord>, actorId: string) {
-  const accessible = data.messages.filter(message => channels.has(message.conversationId));
+function projectMessages(data: ActivityData, channels: Map<string, ConversationRecord>, actor: PolicyActor) {
+  const actorId = actor.id;
+  const stored = new Map(data.messages.map(message => [message.id, message]));
+  const accessible = data.messages.filter(message => {
+    const channel = channels.get(message.conversationId);
+    const root = message.threadRootId ? stored.get(message.threadRootId) : undefined;
+    return channel !== undefined
+      && canReadMessage(actor, channel, message, root?.conversationId === message.conversationId ? root : null);
+  });
   const byId = new Map(accessible.map(message => [message.id, message]));
   const retained = new Set<string>();
   function reference(message: MessageRecord, id?: string): string | null {
@@ -178,12 +195,13 @@ function projectMessages(data: ActivityData, channels: Map<string, ConversationR
         id: message.id, conversationId: message.conversationId, authorId: deleted ? "" : message.authorId,
         createdAt: message.createdAt, editedAt: deleted ? null : message.editedAt ?? null,
         deletedAt: message.deletedAt ?? null, body: deleted ? "" : message.body,
-        unread: !deleted && message.authorId !== actorId && !message.readBy.includes(actorId),
+        unread: !deleted && !message.system && message.authorId !== actorId && !message.readBy.includes(actorId),
         threadRootId: reference(message, message.threadRootId),
         replyToId: deleted ? null : reference(message, message.replyToId),
         mentionIds: deleted ? [] : message.mentionIds ?? [],
         readBy: deleted ? [] : message.readBy, reactions: deleted ? [] : message.reactions ?? [],
         attachments: deleted ? [] : message.attachments ?? [],
+        system: message.system ? { kind: message.system.kind, targetIds: message.system.targetIds ?? [] } : null,
       };
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return { messages, byId };
@@ -231,7 +249,7 @@ export function activityForAccount(
     return { id: channel.id, kind: channel.kind, title, memberIds, activeMemberIds };
   });
 
-  const { messages, byId: messageById } = projectMessages(data, channelsById, actor.id);
+  const { messages, byId: messageById } = projectMessages(data, channelsById, actor);
 
   const tasks = data.tasks.filter(task => canReadTask(actor, task)).map((task): VisibleTask => {
     const { sourceMessageId, requestId: _requestId, checklist, ...details } = task;

@@ -16,6 +16,17 @@ export function launchBrowser() {
   });
 }
 
+/**
+ * 메시지 메뉴를 연다. 767px 이하에서는 말풍선을 한 번 누르고, 넓은 화면에서는 말풍선 옆 ‘메시지 메뉴’ 버튼을 누른다.
+ * scope는 메시지 행이나 대화 영역이다. 영역을 넘기면 마지막 메시지의 메뉴를 연다.
+ */
+export async function openMessageMenu(scope) {
+  const narrow = await scope.page().evaluate(() => matchMedia('(max-width: 767px)').matches);
+  const control = narrow ? scope.locator('.mr-bubble') : scope.getByRole('button', { name: '메시지 메뉴' });
+  // 말풍선 안의 첨부나 링크가 아니라 여백을 누른다.
+  await control.last().click(narrow ? { position: { x: 8, y: 8 } } : {});
+}
+
 export async function selectAccount(page, name, switching = false) {
   const form = page.getByRole('form', { name: switching ? '전환할 직원 선택' : '데모 계정 선택' });
   await form.getByLabel('직원 이름 검색').fill(name);

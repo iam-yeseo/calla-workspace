@@ -1,24 +1,51 @@
+/* 말풍선: 내 메시지는 오른쪽 강조색, 동료 메시지는 왼쪽 회색. 같은 사람이 이어 보낸 묶음은 첫 말풍선에만 아바타와 이름을 둔다. */
 .mr-row {
-  position: relative; display: flex; align-items: flex-start; gap: 10px; min-width: 0;
-  padding: 9px 8px; border-radius: 8px; scroll-margin-block: 16px; line-height: 1.5;
+  --mr-bubble-bg: var(--color-surface-gray-subtle); --mr-bubble-fg: var(--text);
+  position: relative; display: flex; align-items: flex-start; gap: 8px; min-width: 0;
+  margin-top: 10px; padding: 2px 8px; border-radius: 10px; scroll-margin-block: 16px; line-height: 1.5;
 }
-.mr-row:hover, .mr-row:focus-within { background: #f8f9fc; }
-.mr-row[data-highlighted] { background: #eef0fc; box-shadow: inset 3px 0 var(--primary); }
-.mr-row .mr-avatar { width: 32px; height: 32px; margin-top: 1px; border-radius: 10px; }
-.mr-main { min-width: 0; flex: 1; }
-.mr-byline, .mr-read, .mr-foot, .mr-quote, .mr-file-info, .mr-tasks button, .mr-reactions button, .mr-thread-link { display: flex; align-items: center; }
-.mr-byline { gap: 7px; min-height: 20px; margin-right: 24px; }
+.mr-row[data-grouped] { margin-top: 2px; }
+.mr-row[data-own] { --mr-bubble-bg: var(--primary); --mr-bubble-fg: #fff; }
+.mr-row[data-highlighted] { background: #eef0fc; }
+.mr-row .mr-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; }
+.mr-row .mr-avatar[data-empty] { height: 0; visibility: hidden; }
+.mr-main { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; flex: 1; }
+.mr-row[data-own] .mr-main { align-items: flex-end; }
+.mr-byline, .mr-quote, .mr-file-info, .mr-tasks button, .mr-reactions button, .mr-thread-link { display: flex; align-items: center; }
+.mr-byline { flex-wrap: wrap; gap: 0 6px; min-height: 20px; margin: 0 0 3px 2px; }
 .mr-byline strong { color: var(--text); font-size: 13px; font-weight: 690; }
-.mr-byline time, .mr-byline small { color: var(--muted); font-size: 13px; }
-.mr-row .mr-body, .mr-row .mr-deleted { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.57; }
-.mr-row .mr-body { color: var(--text); font-size: 14px; }
-.mr-row .mr-deleted, .mr-read { color: var(--muted); font-size: 12px; }
-.mr-mention { padding: 0 2px; border-radius: 3px; background: #edf0fd; color: #4254a6; font-weight: 590; }
-.mr-quote { gap: 6px; min-width: 0; border-left: 2px solid #bdc6eb; color: var(--muted); font-size: 12px; padding: 2px 8px; margin: 5px 0; }
+.mr-author-detail { color: var(--muted); font-size: 12px; }
+.mr-line { display: flex; align-items: flex-end; gap: 6px; min-width: 0; max-width: 100%; }
+.mr-row[data-own] .mr-line { flex-direction: row-reverse; }
+.mr-bubble {
+  min-width: 0; max-width: 472px; padding: 8px 13px; border-radius: 16px;
+  background: var(--mr-bubble-bg); color: var(--mr-bubble-fg);
+}
+.mr-row:not([data-grouped]):not([data-own]) .mr-bubble { border-top-left-radius: 4px; }
+.mr-row[data-own]:not([data-grouped]) .mr-bubble { border-top-right-radius: 4px; }
+.mr-row[data-deleted] .mr-bubble { padding: 7px 12px; border: 1px dashed var(--color-border-gray); background: #fff; }
+.mr-row[data-menu] .mr-bubble { box-shadow: 0 0 0 2px #fff, 0 0 0 4px color-mix(in srgb, var(--primary) 45%, white); }
+.mr-row .mr-body, .mr-row .mr-deleted { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.57; }
+.mr-row .mr-body { color: inherit; font-size: 14px; }
+.mr-row .mr-deleted { color: var(--muted); font-size: 13px; }
+.mr-meta {
+  display: flex; flex: none; flex-direction: column; gap: 1px; padding-bottom: 2px;
+  color: var(--muted); font-size: 12px; line-height: 1.35; white-space: nowrap;
+}
+.mr-row[data-own] .mr-meta { align-items: flex-end; }
+.mr-when { display: flex; align-items: baseline; gap: 4px; }
+.mr-when small { font-size: 12px; }
+.mr-read { color: var(--color-text-primary); }
+/* 색만으로 구분하지 않도록 굵기를 함께 쓴다. 강조색 말풍선 안에서는 흰 글씨에 밑줄을 긋는다. */
+.mr-mention { color: #3b4ea3; font-weight: 700; }
+.mr-row[data-own] .mr-mention { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.mr-quote { gap: 6px; min-width: 0; border-left: 2px solid #8f9bc8; color: var(--muted); font-size: 12px; padding: 1px 8px; margin: 1px 0 6px; }
+.mr-row[data-own] .mr-quote { border-left-color: #ffffffb3; color: #fff; }
 .mr-quote span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mr-attachments, .mr-reactions, .mr-tasks, .mc-files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
-.mr-attachments, .mr-reactions, .mr-tasks { margin: 6px 0 0; }
-.mr-attachment { width: fit-content; max-width: 100%; border: 1px solid var(--border); background: white; border-radius: 7px; overflow: hidden; }
+.mr-attachments { margin: 2px 0 6px; }
+.mr-attachments:last-child { margin-bottom: 2px; }
+.mr-attachment { width: fit-content; max-width: 100%; border: 1px solid var(--border); background: white; color: var(--text); border-radius: 9px; overflow: hidden; }
 .mr-attachment-image { max-width: min(100%, 310px); }
 .mr-attachment-image img { display: block; max-height: 190px; max-width: 100%; object-fit: contain; }
 .mr-file-info { padding: 6px 9px; gap: 6px; min-width: 0; }
@@ -35,11 +62,11 @@
 .mr-row .mr-reactions button[aria-pressed="true"] { color: #4056a6; background: #eef1fc; border-color: #afbbea; }
 .mr-row .mr-reactions button:hover, .mr-row .mr-tasks button:hover { border-color: #a3acc0; }
 .mr-row .mr-tasks button { color: #42559b; white-space: normal; text-align: left; overflow-wrap: anywhere; }
-.mr-foot { gap: 12px; flex-wrap: wrap; margin-top: 4px; }
-.mr-row .mr-thread-link { gap: 5px; padding: 2px 0; font-size: 12px; color: var(--primary); font-weight: 630; }
-.mr-read { gap: 4px; font-size: 13px; }
+.mr-under { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 100%; margin-top: 4px; }
+.mr-row[data-own] .mr-under { justify-content: flex-end; }
+.mr-row .mr-thread-link { gap: 5px; padding: 2px 0; font-size: 12px; color: var(--color-text-primary); font-weight: 630; }
 .mr-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.mr-actions { position: absolute; top: 3px; right: 4px; }
+.mr-actions { position: relative; flex: none; align-self: center; }
 .mr-actions .mr-more {
   width: 31px; height: 29px; display: grid; place-items: center; padding: 0; border-radius: 6px; color: var(--muted);
 }
@@ -106,20 +133,30 @@
 .mc-mention-list small { color: var(--muted); font-size: 12px; }
 .mc-mention-list small, .ms-people small { overflow-wrap: anywhere; }
 .mc-mention-list strong { flex: none; }
+/* 마우스를 쓰는 화면에서는 말풍선에 올리거나 초점을 두었을 때만 메뉴 버튼을 보여 준다. */
 @media (hover:hover) and (pointer:fine) {
-  .mr-row:not(:hover):not(:focus-within) .mr-more:not([aria-expanded="true"]) { opacity: .5; }
+  .mr-row:not(:hover):not(:focus-within) .mr-more:not([aria-expanded="true"]) { opacity: 0; }
 }
 @media (max-width:767px) {
-  .mr-row { gap: 7px; padding: 8px 3px; }
+  .mr-row { gap: 6px; padding: 2px 3px; }
   .mr-row .mr-avatar { width: 29px; height: 29px; }
-  .mr-actions { top: -3px; right: 0; }
-  .mr-byline { min-height: 32px; margin-right: 40px; }
-  .mr-actions .mr-more, .mr-options button, .mr-emoji-options button, .mc-tools button, .mc-composer .mc-send, .mc-context button, .mc-file button, .mc-mention-list button {
+  .mr-row[data-own] .mr-main { padding-left: 28px; }
+  /* 좁은 화면에서는 말풍선을 한 번 누르면 메시지 메뉴가 열린다. 버튼은 화면 판독기와 키보드용으로 남긴다. */
+  .mr-row:not([data-deleted]) .mr-bubble { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .mr-row:not([data-deleted]) .mr-bubble:active { filter: brightness(.95); }
+  .mr-actions { position: absolute; top: 0; right: 0; width: 0; height: 0; }
+  .mr-actions .mr-more:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mr-actions .mr-more:focus-visible {
+    position: absolute; top: 0; right: 0; z-index: 1; width: 44px; height: 44px;
+    border: 1px solid var(--border); background: #fff; box-shadow: 0 4px 16px #1f2b491c;
+  }
+  .mr-options button, .mr-emoji-options button, .mc-tools button, .mc-composer .mc-send, .mc-context button, .mc-file button, .mc-mention-list button {
     min-width: 44px; min-height: 44px;
   }
   .mr-options { min-width: 154px; }
   .mr-emoji-options { min-width: 144px; }
   .mr-row .mr-thread-link, .mr-row .mr-reactions button, .mr-row .mr-tasks button { min-height: 44px; }
+  .mr-row .mr-thread-link { padding-inline: 4px; }
   .mr-row .mr-reactions button, .mr-image-state button, .mr-delete-dialog button { min-width: 44px; min-height: 44px; }
   .mc-files { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding: 4px 6px; }
   .mc-file { flex: none; max-width: min(100%, 270px); padding-block: 0; }

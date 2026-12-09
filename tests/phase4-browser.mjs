@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { openMessageMenu, runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const dm = '#messenger/dm-sales-tech';
 const today = '2026-12-07';
@@ -44,7 +44,7 @@ async function requestFromDm(page, message, attachment) {
   await sent.waitFor();
   const id = await sent.getAttribute('data-message-id');
   if (attachment) await sent.getByText(attachment, { exact: true }).waitFor();
-  await sent.getByRole('button', { name: '메시지 메뉴' }).click();
+  await openMessageMenu(sent);
   await sent.getByRole('button', { name: '업무 생성' }).click();
   await page.getByRole('heading', { name: '업무 요청 작성' }).waitFor();
   assert.equal(await page.getByLabel('업무 제목', { exact: true }).inputValue(), '');
@@ -221,7 +221,7 @@ async function separatedAccess(page) {
   await deny(page, task.path, title);
   await switchTo(page, '김도현', '한서윤');
   await go(page, source.original);
-  await row.getByRole('button', { name: '메시지 메뉴' }).click();
+  await openMessageMenu(row);
   await row.getByRole('button', { name: '삭제', exact: true }).click();
   await page.getByRole('dialog', { name: '메시지 삭제' }).getByRole('button', { name: '삭제', exact: true }).click();
   await page.getByRole('dialog', { name: '메시지 삭제' }).waitFor({ state: 'hidden' });

@@ -58,8 +58,14 @@ async function mobileComposer(page) {
   const posted = chat.locator('article').filter({hasText:marker});
   await posted.getByText(attachments[1].name, {exact:true}).waitFor();
   assert.equal(await posted.getByText(attachments[2].name, {exact:true}).count(), 0);
+  // 모바일에서는 말풍선을 한 번 눌러 메뉴를 연다. ‘메시지 메뉴’ 버튼은 화면 판독기·키보드용으로 남아 초점이 돌아올 자리가 된다.
   const trigger = posted.getByRole('button', {name:'메시지 메뉴'});
-  await trigger.tap();
+  const bubble = posted.locator('.mr-bubble');
+  await bubble.tap({position:{x:8,y:8}});
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+  await bubble.tap({position:{x:8,y:8}});
+  await posted.getByRole('button', {name:'스레드 열기'}).waitFor({state:'hidden'});
+  await bubble.tap({position:{x:8,y:8}});
   const openThread = posted.getByRole('button', {name:'스레드 열기'});
   await visibleControl(openThread, true);
   await openThread.tap();
