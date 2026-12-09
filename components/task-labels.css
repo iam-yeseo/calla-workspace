@@ -21,7 +21,7 @@
 .task-late svg { color: var(--color-status-late-icon); }
 .task-progress { gap: 12px; min-width: 0; font-variant-numeric: tabular-nums; }
 .task-progress-track { display: block; flex: 1 1 80px; min-width: 40px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--color-element-gray-light); }
-.task-progress-track i { display: block; height: 100%; border-radius: 4px; background: var(--color-element-primary); }
+.task-progress-track i { display: block; width: 100%; height: 100%; border-radius: 4px; background: var(--color-element-primary); }
 .task-progress[data-legacy] .task-progress-track i { background: var(--color-element-gray-dark); }
 .task-progress-value { flex: none; min-width: 40px; color: var(--color-text-subtle); font-size: 13px; text-align: right; }
 .task-progress-legacy { color: var(--color-text-subtle); }

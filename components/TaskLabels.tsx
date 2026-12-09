@@ -46,7 +46,7 @@ export function dueLabel(dueDate: string, today: string) {
  */
 export function TaskProgress({ value, legacy = false, wide = false }: { value: number; legacy?: boolean; wide?: boolean }) {
   return <span className={wide ? "task-progress task-progress-wide" : "task-progress"} data-legacy={legacy || undefined}>
-    <span className="task-progress-track" aria-hidden="true"><i style={{ width: value + "%" }} /></span>
+    <span className="task-progress-track" aria-hidden="true"><i style={{ transform: `translateX(${value - 100}%)` }} /></span>
     <span className="task-progress-value">{legacy && <span className="task-progress-legacy">이전 </span>}{value}%</span>
   </span>;
 }

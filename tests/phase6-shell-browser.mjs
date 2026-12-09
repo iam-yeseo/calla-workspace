@@ -132,6 +132,10 @@ async function accessibility(page) {
   async function check(screen) {
     const violations = await page.evaluate(async () => {
       await document.fonts.ready;
+      // 등장 모션(패널·메뉴의 투명도 전환)이 끝난 뒤의 화면을 검사한다. 무한 반복하는 로딩 표시는 기다리지 않는다.
+      await Promise.all(document.getAnimations()
+        .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+        .map(animation => animation.finished.catch(() => {})));
       const result = await window.axe.run({exclude:[['nextjs-portal']]}, {
         runOnly:{type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa']},
       });
