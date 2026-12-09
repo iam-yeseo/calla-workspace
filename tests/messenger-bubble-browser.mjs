@@ -119,7 +119,7 @@ async function bubblesAndMembers(page) {
   await chat.getByText('그룹 채팅 · 참여자 5명', { exact: true }).waitFor();
   await send(page, '초대 뒤 반입 시간 안내 BB-03');
 
-  // 초대된 직원은 초대 안내와 그 뒤의 메시지만 본다. 이름 표시 설정은 직원마다 따로다.
+  // 초대된 직원은 초대 전의 대화와 안내까지 모두 본다. 이름 표시 설정은 직원마다 따로다.
   await switchTo(page, '한서윤', '최민재');
   await go(page, '#messenger');
   await page.locator(`a[href="${group}"]`).click();
@@ -129,9 +129,8 @@ async function bubblesAndMembers(page) {
   assert.equal(await received.locator('.mr-byline strong').innerText(), '한서윤');
   assert.equal(await received.locator('.mr-author-detail').count(), 0);
   assert.ok((await place(received)).fromLeft < 80);
-  for (const hidden of ['BB-01', 'BB-02', '쇼룸 바닥 케이블 덮개', '김도현님, 임현우님']) {
-    assert.equal(await chat.getByText(hidden).count(), 0, hidden);
-  }
+  for (const earlier of ['BB-01', 'BB-02', '쇼룸 바닥 케이블 덮개']) await rowOf(page, earlier).waitFor();
+  await chat.getByText('한서윤님이 김도현님, 임현우님, 권태준님을 초대했습니다.', { exact: true }).waitFor();
 
   // 대화방을 나가면 목록으로 돌아가고 대화방이 사라진다. 남은 참여자에게 나감 안내가 보인다.
   await chat.getByRole('button', { name: '대화 설정' }).click();
@@ -244,7 +243,7 @@ async function departmentNotice(page) {
 }
 
 const scenarios = [
-  ['말풍선 배치·묶음, 이름 옆 직급·부서 옵션, 그룹 초대·초대 뒤 열람 범위·나가기 안내', { viewport: { width: 1440, height: 900 } }, bubblesAndMembers],
+  ['말풍선 배치·묶음, 이름 옆 직급·부서 옵션, 그룹 초대·이전 대화 열람·나가기 안내', { viewport: { width: 1440, height: 900 } }, bubblesAndMembers],
   ['모바일에서 말풍선 한 번 누르기로 메뉴 열기·닫기·답장, 1:1 설정, 390·320px 넘침', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, mobileBubbleTap],
   ['부서 이동 뒤 이전·새 부서 채널의 나감·들어옴 안내', { viewport: { width: 1440, height: 900 } }, departmentNotice],
 ];

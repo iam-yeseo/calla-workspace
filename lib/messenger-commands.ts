@@ -4,7 +4,7 @@ import {
   MAX_MESSAGE_LENGTH, REACTION_EMOJIS, validateAttachments,
   type AttachmentMeta, type CreateGroupInput, type EditMessageInput, type SendMessageInput,
 } from "./messenger-types";
-import { canReadConversation, canReadMessage } from "./permissions";
+import { canReadConversation } from "./permissions";
 import type { CatalogEntry, StoredEmployee } from "./workspace-data";
 
 export interface MessengerContext {
@@ -55,16 +55,9 @@ function accessibleMessage(ctx: MessengerContext, id: string): { message: Messag
   const message = ctx.activity.messages.find(item => item.id === id);
   if (!message) throw new Error("현재 계정으로 열 수 없습니다.");
   const channel = accessibleConversation(ctx, message.conversationId);
-  // 초대되기 전의 메시지는 주소를 알아도 열 수 없다. 안내 메시지는 수정·삭제·반응·업무 원문의 대상이 아니다.
-  if (!readable(ctx, channel, message) || message.system) throw new Error("현재 계정으로 열 수 없습니다.");
+  // 안내 메시지는 수정·삭제·반응·업무 원문의 대상이 아니다.
+  if (message.system) throw new Error("현재 계정으로 열 수 없습니다.");
   return { message, channel };
-}
-
-function readable(ctx: MessengerContext, channel: Conversation, message: Message): boolean {
-  const root = message.threadRootId
-    ? ctx.activity.messages.find(item => item.id === message.threadRootId && item.conversationId === message.conversationId)
-    : null;
-  return canReadMessage(ctx.actor, channel, message, root);
 }
 
 /** 같은 대화의 마지막 기록보다 늦은 시각. 안내가 직전 메시지와 같은 밀리초에 겹쳐 순서가 바뀌지 않게 한다. */
@@ -153,10 +146,9 @@ export function inviteMembers(ctx: MessengerContext, conversationId: string, mem
   }
   const invited = requested.filter(id => !channel.memberIds.includes(id));
   if (!invited.length) return false;
-  const since = nextInstant(ctx, channel.id);
+  const at = nextInstant(ctx, channel.id);
   channel.memberIds = [...channel.memberIds, ...invited];
-  channel.joinedAt = { ...channel.joinedAt, ...Object.fromEntries(invited.map(id => [id, since])) };
-  addSystemNotice(ctx.activity, channel.id, actor.id, { kind: "invite", targetIds: invited }, since);
+  addSystemNotice(ctx.activity, channel.id, actor.id, { kind: "invite", targetIds: invited }, at);
 }
 
 /** 그룹에서 나간다. 나간 직원은 대화방을 더 볼 수 없고, 마지막 참여자가 나가면 대화방과 메시지·첨부를 지운다. */
@@ -175,10 +167,6 @@ export function leaveGroup(ctx: MessengerContext, conversationId: string, blobSt
   }
   const at = nextInstant(ctx, channel.id);
   channel.memberIds = remaining;
-  if (channel.joinedAt) {
-    const { [actor.id]: _left, ...rest } = channel.joinedAt;
-    channel.joinedAt = rest;
-  }
   addSystemNotice(ctx.activity, channel.id, actor.id, { kind: "leave" }, at);
 }
 
@@ -205,13 +193,12 @@ function replyReferences(ctx: MessengerContext, input: SendMessageInput): Pick<M
   if (!input.replyToId && !input.threadRootId) return {};
   const parentId = input.replyToId || input.threadRootId;
   const parent = ctx.activity.messages.find(item => item.id === parentId && item.conversationId === input.conversationId);
-  const channel = ctx.activity.conversations.find(item => item.id === input.conversationId);
-  if (!parent || parent.deletedAt || parent.system || !channel || !readable(ctx, channel, parent)) {
+  if (!parent || parent.deletedAt || parent.system) {
     throw new Error("답장할 메시지를 이 대화에서 다시 선택해 주세요.");
   }
   const rootId = parent.threadRootId || parent.id;
   const root = ctx.activity.messages.find(item => item.id === rootId && item.conversationId === input.conversationId);
-  if (!root || root.threadRootId || !canReadMessage(ctx.actor, channel, root) || input.threadRootId && input.threadRootId !== rootId) {
+  if (!root || root.threadRootId || input.threadRootId && input.threadRootId !== rootId) {
     throw new Error("현재 대화의 스레드를 다시 선택해 주세요.");
   }
   return { replyToId: parent.id, threadRootId: root.id };
@@ -257,8 +244,8 @@ export function appendMessage(ctx: MessengerContext, input: SendMessageInput, bl
 export function readMessages(ctx: MessengerContext, conversationId: string, messageIds: readonly string[]): boolean {
   const channel = accessibleConversation(ctx, conversationId);
   const ids = uniqueIds(messageIds);
-  const rows = new Map(ctx.activity.messages.filter(item => item.conversationId === channel.id && !item.system
-    && readable(ctx, channel, item)).map(item => [item.id, item]));
+  const rows = new Map(ctx.activity.messages.filter(item => item.conversationId === channel.id && !item.system)
+    .map(item => [item.id, item]));
   const displayed = ids.map(id => {
     const message = rows.get(id);
     if (!message) throw new Error("현재 대화에서 표시된 메시지만 확인할 수 있습니다.");

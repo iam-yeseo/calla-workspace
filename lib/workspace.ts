@@ -41,7 +41,7 @@ export type {
 
 const DATABASE = "work-os-demo";
 // v6: 체크리스트 진행률. 버전을 올려 체크리스트를 모르는 이전 버전 탭이 같은 저장소에 쓰지 못하게 한다.
-// v7: 그룹 초대·나가기와 안내 메시지. 이전 버전 탭은 초대 시각 이후만 보여 주는 규칙을 모르므로 함께 쓰지 못하게 한다.
+// v7: 그룹 초대·나가기와 안내 메시지. 안내 메시지와 한 명만 남은 그룹을 모르는 이전 버전 탭이 함께 쓰지 못하게 한다.
 const DATABASE_VERSION = 7;
 const SESSION = "work-os.session";
 const REVISION = "work-os.revision";

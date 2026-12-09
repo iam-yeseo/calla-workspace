@@ -33,7 +33,7 @@ IndexedDB의 설정·직원 저장소를 유지하고 활동 저장소에 업무
 | 엔터티 | 주요 필드 | 관계와 제약 |
 | --- | --- | --- |
 | Conversation 대화 | id, kind(dm/group/department), title?, departmentId?, createdBy, createdAt | 부서 채널에만 departmentId 필수. DM은 두 직원 ID를 정렬한 쌍으로 기존 대화를 재사용하고, 그룹명·참여자와 구분한다. 마지막 참여자가 나간 그룹은 메시지·첨부·메시지 알림과 함께 지운다. |
-| ConversationMember 대화 구성원 | conversationId, employeeId, joinedAt? | DM·그룹에 대한 명시적 구성원. 조합 유일. joinedAt은 그룹에 나중에 초대된 직원에게만 기록하며, 그 시각부터의 메시지만 조회한다. 처음부터 있던 참여자와 DM에는 없다. 나가면 구성원과 joinedAt을 함께 지운다. 부서 채널 구성원은 현재 직원 소속으로 계산하며 전입 시각 필터를 두지 않는다. 전입 전 작성된 기록도 열람할 수 있다. |
+| ConversationMember 대화 구성원 | conversationId, employeeId | DM·그룹에 대한 명시적 구성원. 조합 유일. 그룹은 초대로 늘고 나가기로 줄며, 초대 시각으로 조회 범위를 나누지 않는다. 나중에 초대된 직원도 이전 기록을 본다. 부서 채널 구성원은 현재 직원 소속으로 계산하며 전입 시각 필터를 두지 않는다. 전입 전 작성된 기록도 열람할 수 있다. |
 | Message 메시지 | id, conversationId, authorId, text, createdAt, editedAt?, deletedAt?, threadRootId?, replyToId? | 작성자는 활성 참여자. 스레드 답글은 같은 대화의 루트 메시지를 참조한다. 인용 답장(replyToId) 역시 같은 대화의 메시지만 가리키며, 스레드(threadRootId)와 별도로 기록한다. 부모 삭제 시 다른 작성자의 답글과 업무의 참조 무결성을 보존한다. |
 | SystemNotice 안내 | 메시지의 system { kind(invite/join/leave), targetIds? } | 초대·들어옴·나감을 대화의 시간 순서 안에 남기는 본문 없는 메시지. authorId는 초대한 직원 또는 들어오거나 나간 직원, targetIds는 초대된 직원이다. 읽지 않은 수·알림·홈 최근 메시지에 포함하지 않고 답장·반응·수정·삭제·업무 원문의 대상이 아니다. |
 | Mention 멘션 | messageId, employeeId | 작성 시 같은 대화의 활성 참여자만 지정한다. 표시 이름이 겹쳐도 ID로 구별하며 수정할 때 참조를 갱신한다. |

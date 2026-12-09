@@ -1,4 +1,4 @@
-import { canOpenTaskSource, canReadConversation, canReadMessage, canReadTask, canReadWorkLog } from "./permissions";
+import { canOpenTaskSource, canReadConversation, canReadTask, canReadWorkLog } from "./permissions";
 import type { ConversationAccess, MessageAccess, PolicyActor } from "./permissions";
 import { buildActivitySeed } from "./activity-seed";
 import type { AttachmentMeta } from "./messenger-types";
@@ -169,13 +169,7 @@ interface DirectoryEntry {
 
 function projectMessages(data: ActivityData, channels: Map<string, ConversationRecord>, actor: PolicyActor) {
   const actorId = actor.id;
-  const stored = new Map(data.messages.map(message => [message.id, message]));
-  const accessible = data.messages.filter(message => {
-    const channel = channels.get(message.conversationId);
-    const root = message.threadRootId ? stored.get(message.threadRootId) : undefined;
-    return channel !== undefined
-      && canReadMessage(actor, channel, message, root?.conversationId === message.conversationId ? root : null);
-  });
+  const accessible = data.messages.filter(message => channels.has(message.conversationId));
   const byId = new Map(accessible.map(message => [message.id, message]));
   const retained = new Set<string>();
   function reference(message: MessageRecord, id?: string): string | null {

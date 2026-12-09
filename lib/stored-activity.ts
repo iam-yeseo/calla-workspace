@@ -32,11 +32,8 @@ function conversation(row: Row) {
   if (row.kind === "department") return id(row.departmentId);
   if (row.kind !== "group" && row.kind !== "dm") return false;
   if (!ids(row.memberIds) || new Set(row.memberIds).size !== row.memberIds.length) return false;
-  if (row.kind === "dm") return row.memberIds.length === 2 && row.joinedAt == null;
-  // 참여자가 나가면 한 명만 남을 수 있다. 마지막 한 명이 나가면 대화방 기록을 지운다.
-  const members = row.memberIds;
-  return members.length >= 1 && optional(row.joinedAt, value => object(value)
-    && Object.entries(value).every(([member, since]) => members.includes(member) && instant(since)));
+  // 그룹은 참여자가 나가면 한 명만 남을 수 있다. 마지막 한 명이 나가면 대화방 기록을 지운다.
+  return row.kind === "dm" ? row.memberIds.length === 2 : row.memberIds.length >= 1;
 }
 
 function systemNotice(value: unknown) {

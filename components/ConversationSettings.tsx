@@ -94,7 +94,7 @@ export function ConversationSettings({ workspace, conversation, nameDetail, onNa
       {view === "invite" && <form onSubmit={invite}>
         <label className="ms-field">직원 검색<input type="search" value={query} data-initial-focus
           onChange={event => setQuery(event.target.value)} placeholder="이름으로 찾기" /></label>
-        <p className="ms-selection-count">초대할 직원 {ids.length}명 · 초대된 직원은 초대된 뒤의 메시지부터 볼 수 있습니다.</p>
+        <p className="ms-selection-count">초대할 직원 {ids.length}명 · 초대된 직원은 이전 대화도 볼 수 있습니다.</p>
         <div className="ms-people" role="group" aria-label="초대할 직원">
           {matches.map(person => <label key={person.id}>
             <span className="ms-channel-icon ms-person-icon" data-color={person.avatar} aria-hidden="true">{person.name.slice(0, 1)}</span>
@@ -113,7 +113,7 @@ export function ConversationSettings({ workspace, conversation, nameDetail, onNa
       {view === "leave" && <>
         <p className="ms-leave-text">‘{conversation.title}’ 대화방에서 나갈까요?</p>
         <p className="ms-settings-note">{members.length > 1
-          ? "나간 뒤에는 이 대화방의 메시지를 볼 수 없습니다. 다시 초대받으면 그때부터의 메시지만 보입니다."
+          ? "나간 뒤에는 이 대화방의 메시지를 볼 수 없습니다. 다시 초대받으면 이전 대화까지 다시 볼 수 있습니다."
           : "마지막 참여자입니다. 나가면 이 대화방의 메시지와 첨부파일이 삭제됩니다."}</p>
         {error && <p role="alert" className="ms-error">{error}</p>}
         <div className="dialog-buttons"><button className="quiet-button" type="button" disabled={busy} data-initial-focus onClick={() => open("main")}>취소</button>
