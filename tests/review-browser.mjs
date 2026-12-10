@@ -3,7 +3,7 @@
 // 완료·삭제 확인 도중 다른 창에서 값이 바뀌거나 변경 알림을 놓친 경우,
 // 저장소가 일시적으로 실패했을 때 입력하던 체크 항목 문구의 보존, 계정이 바뀐 뒤 이전 직원 화면의 닫힘.
 import assert from 'node:assert/strict';
-import { openMessageMenu, runBrowserScenarios, selectAccount, settled, target } from './browser-helpers.mjs';
+import { openMessageMenu, runBrowserScenarios, selectAccount, settled, target, openAccountSwitch } from './browser-helpers.mjs';
 
 const desktop = { viewport: { width: 1440, height: 900 } };
 const tablet = { viewport: { width: 768, height: 1024 } };
@@ -22,8 +22,7 @@ async function login(page, who) {
 }
 
 async function switchAccount(page, from, to) {
-  await page.getByRole('button', { name: from + ' 계정 메뉴' }).first().click();
-  await page.getByRole('button', { name: '계정 전환', exact: true }).click();
+  await openAccountSwitch(page, from);
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -923,7 +922,7 @@ async function draftStaysWithItsAuthor(page) {
   await page.waitForTimeout(300);
   assert.equal(await draft.inputValue(), secret);
   assert.equal(await shows(title), true);
-  await page.getByRole('button', { name: '김도현 계정 메뉴' }).first().waitFor();
+  await page.locator('.ws-account-toggle[aria-label="김도현 계정 메뉴"]').waitFor({ state: 'attached' });
 
   const wholePage = page.locator('main.load-state');
   const screen = async () => ({

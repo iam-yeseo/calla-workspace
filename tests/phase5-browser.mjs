@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { openMessageMenu, runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { openAccountSwitch, openMessageMenu, runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
 
 const desktop = { viewport: { width: 1440, height: 940 } };
 const mobile = devices['Pixel 7'];
@@ -21,9 +21,7 @@ async function start(page, name) {
 
 export async function switchTo(page, from, to) {
   await go(page, '#home');
-  const banner = page.locator('body');
-  await page.getByRole('button', { name: from + ' 계정 메뉴' }).click();
-  await page.getByRole('button', { name: '계정 전환' }).click();
+  await openAccountSwitch(page, from);
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -213,11 +211,11 @@ export async function reviewDayOnMobile(page, dmMessageId, departmentEvent, loca
   await main(page).getByRole('button', { name: /^2026년 12월 31일 목요일, 일정/ }).tap();
   const yearEnd = selected.getByRole('link', { name: /월말 송출 장비 점검/ });
   await yearEnd.waitFor();
-  assert.match(await yearEnd.innerText(), /20:00/);
+  assert.match(await yearEnd.innerText(), /오후 8:00/);
   await main(page).getByRole('button', { name: '다음 달' }).tap();
   await main(page).getByRole('button', { name: /^2027년 1월 1일 금요일, 일정/ }).tap();
   await yearEnd.waitFor();
-  assert.match(await yearEnd.innerText(), /02:00/);
+  assert.match(await yearEnd.innerText(), /오전 2:00/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await deny(page, '#calendar/event-tech-personal', '신호 분배 도면 확인');
 }
@@ -340,11 +338,39 @@ async function shortcuts(page) {
   for (const name of ['ERP', '채널톡']) await page.getByRole('button', { name: name + ' 바로가기', exact: true }).waitFor();
 }
 
+// 시각 표시는 기본이 오전/오후이고, 직원이 내 프로필에서 24시간을 고르면 그 직원의 화면에만 적용된다.
+async function timeFormat(page) {
+  await start(page, '한서윤');
+  const schedule = main(page).getByRole('region', { name: '오늘 일정' });
+  await schedule.getByText('오전 9:30 – 10:00', { exact: true }).waitFor();
+  await schedule.getByText('오후 3:00 – 4:00', { exact: true }).waitFor();
+  await page.getByRole('complementary').getByRole('button', { name: '한서윤 계정 메뉴' }).click();
+  await page.getByRole('button', { name: '내 프로필' }).click();
+  const profile = page.getByRole('dialog', { name: '내 프로필' });
+  const group = profile.getByRole('group', { name: '시각 표시' });
+  assert.equal(await group.getByRole('radio', { name: /오전\/오후/ }).isChecked(), true, '기본은 오전/오후');
+  await group.getByRole('radio', { name: /24시간/ }).check();
+  await profile.getByRole('button', { name: '변경 사항 저장' }).click();
+  await profile.waitFor({ state: 'hidden' });
+  await schedule.getByText('09:30 – 10:00', { exact: true }).waitFor();
+  await schedule.getByText('15:00 – 16:00', { exact: true }).waitFor();
+  await go(page, '#calendar/event-company-demo');
+  await main(page).getByText(/15:00/).first().waitFor();
+  assert.equal(await main(page).getByText(/오후 3:00/).count(), 0);
+  await page.reload();
+  await go(page, '#home');
+  await schedule.getByText('09:30 – 10:00', { exact: true }).waitFor();
+  await switchTo(page, '한서윤', '김도현');
+  await go(page, '#calendar/event-company-demo');
+  await main(page).getByText(/오후 3:00/).first().waitFor();
+}
+
 const scenarios = [
   ['원문·스레드별 알림, 미확인 개수와 계정 분리, 확인함 유지', desktop, threadNotifications],
   ['시나리오 C · 부서 이동 후 이전 알림과 일정 차단, DM 수신 유지', desktop, transferredNotifications],
   ['시나리오 D · 모바일 메시지 확인, 업무 변경, 부서 달력과 서울 날짜 필터', mobile, mobileCalendar],
   ['전사 공지 작성·고정·편집, 다른 게시자와 일반 직원의 직접 편집 차단', desktop, notices],
   ['ERP·채널톡 미설정 안내, 관리자 설정, 사용자 모바일 링크 및 설정 해제', desktop, shortcuts],
+  ['시각 표시 기본 오전/오후, 내 프로필의 24시간 선택·새로고침 유지·다른 직원 분리', desktop, timeFormat],
 ];
 await runBrowserScenarios(import.meta.url, scenarios);

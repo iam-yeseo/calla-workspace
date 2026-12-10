@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, target, openAccountSwitch } from './browser-helpers.mjs';
 
 const go = (page, hash) => page.goto(new URL(hash, target).href);
 const main = page => page.getByRole('main');
@@ -12,9 +12,7 @@ async function login(page, who) {
 }
 
 async function switchInPlace(page, from, to) {
-  const header = page.locator('body');
-  await page.getByRole('button', { name: from + ' 계정 메뉴' }).click();
-  await page.getByRole('button', { name: '계정 전환', exact: true }).click();
+  await openAccountSwitch(page, from);
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }

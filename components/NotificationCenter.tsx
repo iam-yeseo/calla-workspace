@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bell, Check, ChevronRight, ClipboardList, MessageSquare } from "lucide-react";
 import { openNotification, type WorkspaceSnapshot } from "../lib/workspace";
 import { Unavailable } from "./ActivityWorkspace";
+import { useClock } from "./ClockContext";
 import "./notification-center.css";
 
 const day = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "short",
 });
-const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 function OpenNotification({ actorId, id }: { actorId: string; id: string }) {
   const [error, setError] = useState("");
@@ -44,6 +44,7 @@ function OpenNotification({ actorId, id }: { actorId: string; id: string }) {
 export function NotificationCenter({ workspace, itemId }: { workspace: WorkspaceSnapshot; itemId?: string }) {
   const { notifications, uncheckedNotificationCount } = workspace.activity;
   const list = useRef<HTMLElement>(null);
+  const clock = useClock();
   const actorId = workspace.current?.id;
   useEffect(() => {
     const point = window.history.state?.workOsNotification;
@@ -90,7 +91,7 @@ export function NotificationCenter({ workspace, itemId }: { workspace: Workspace
               <strong>{item.title}</strong>
               {item.body && <span className="nc-preview">{item.body}</span>}
             </span>
-            <span className="nc-side"><time dateTime={item.createdAt}>{time.format(new Date(item.createdAt))}</time>
+            <span className="nc-side"><time dateTime={item.createdAt}>{clock.time(item.createdAt)}</time>
               <span className="nc-state">{item.checkedAt ? <><Check size={12} />확인함</> : "미확인"}</span></span>
             <ChevronRight size={16} className="nc-arrow" aria-hidden="true" />
           </button>

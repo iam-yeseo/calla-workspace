@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { runBrowserScenarios, selectAccount, settled, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, settled, target, openAccountSwitch } from './browser-helpers.mjs';
 import { transferSalesEmployee } from './phase2-browser.mjs';
 
 const require = createRequire(import.meta.url);
@@ -12,8 +12,7 @@ const corner = { position: { x: 8, y: 8 } };
 
 async function switchTo(page, from, to) {
   await go(page, '#home');
-  await page.getByRole('button', { name: `${from} 계정 메뉴` }).click();
-  await page.getByRole('button', { name: '계정 전환' }).click();
+  await openAccountSwitch(page, from);
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }
@@ -141,7 +140,8 @@ async function bubblesAndMembers(page) {
   await leave.getByRole('button', { name: '나가기', exact: true }).click();
   await page.waitForURL(url => url.hash === '#messenger');
   await page.getByRole('complementary', { name: '대화 목록' }).locator('.ms-channel-link').first().waitFor();
-  assert.equal(await page.locator(`a[href="${group}"]`).count(), 0);
+  // 나간 대화방은 목록을 다시 읽은 뒤 사라진다. 첫 항목이 먼저 그려질 수 있어 사라질 때까지 기다린다.
+  await page.locator(`a[href="${group}"]`).waitFor({ state: 'detached' });
   await switchTo(page, '최민재', '한서윤');
   await go(page, group);
   await chat.getByText('최민재님이 나갔습니다.', { exact: true }).waitFor();

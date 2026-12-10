@@ -58,7 +58,6 @@
   border: 1px solid var(--ws-line); border-radius: var(--radius-large); box-shadow: var(--elevation-2);
 }
 .ws-account-side .ws-account-menu { bottom: calc(100% + 4px); left: 0; right: 0; }
-.ws-account-top .ws-account-menu { top: calc(100% + 4px); right: 0; }
 .ws-account-menu button, .ws-more-actions button {
   display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--radius-small); width: 100%; text-align: left;
 }
@@ -108,7 +107,6 @@
   background: var(--color-button-primary-fill); color: #fff; font-size: 15px; white-space: nowrap;
 }
 .ws-shell .ws-top-action:hover { background: var(--color-button-primary-fill-hover); }
-.ws-account-top { display: none; }
 .ws-content { width: 100%; max-width: 1440px; margin: 0 auto; padding: 32px; outline: none; }
 .ws-module-list { border-top: 1px solid var(--ws-line); }
 .ws-module-row {
@@ -172,9 +170,7 @@
   .ws-content { padding: 16px 16px 24px; }
   .ws-header-actions { gap: 0; }
   .ws-shell .ws-top-action { display: none; }
-  .ws-account-top { display: block; }
-  .ws-shell .ws-account-toggle, .ws-bell { min-width: 44px; min-height: 44px; }
-  .ws-shell .ws-account-toggle { justify-content: center; }
+  .ws-bell { min-width: 44px; min-height: 44px; }
   .ws-account-menu button, .ws-more-actions button, .ws-more .ws-shortcuts :is(button,a), .ws-shell .ws-edit, .ws-shell .ws-back-home { min-height: 44px; }
   .ws-module-row { min-height: 66px; padding: 10px 3px; gap: 10px; }
   .ws-mobile-nav {

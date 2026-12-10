@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { openMessageMenu, runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { openMessageMenu, runBrowserScenarios, selectAccount, target, openAccountSwitch } from './browser-helpers.mjs';
 
 const dm = '#messenger/dm-sales-tech';
 const today = '2026-12-07';
@@ -17,9 +17,7 @@ async function start(page, name) {
 
 async function switchTo(page, from, to) {
   await go(page, '#home');
-  const banner = page.locator('body');
-  await banner.getByRole('button', { name: `${from} 계정 메뉴` }).click();
-  await page.getByRole('button', { name: '계정 전환' }).click();
+  await openAccountSwitch(page, from);
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }

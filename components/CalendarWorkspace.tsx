@@ -5,14 +5,15 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, List, X } from "lucide-rea
 import { seoulDate, type VisibleEvent } from "../lib/activity";
 import { calendarDayEvents, calendarMonthDays, isCalendarDate, offsetCalendarDay, shiftCalendarMonth } from "../lib/calendar";
 import type { WorkspaceSnapshot } from "../lib/workspace";
+import type { Clock } from "../lib/time-format";
 import { Unavailable } from "./ActivityWorkspace";
+import { useClock } from "./ClockContext";
 import "./calendar-workspace.css";
 
 type Scope = VisibleEvent["scope"];
 const scopeLabels = { personal:"개인 일정", department:"부서 일정", company:"전사 일정" } satisfies Record<Scope,string>;
 const scopes:Scope[] = ["personal","department","company"];
 const weekdays = ["일","월","화","수","목","금","토"];
-const time = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const fullDay = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"long",day:"numeric",weekday:"long"});
 const agendaDay = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"long"});
 const monthLabel = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"long"});
@@ -38,18 +39,19 @@ function dateObject(day:string) {
   return new Date(day+"T12:00:00+09:00");
 }
 
-function dayTime(event:VisibleEvent, day:string) {
+function dayTime(event:VisibleEvent, day:string, clock:Clock) {
   const start = new Date(event.startAt), end = new Date(event.endAt);
   const startDay = seoulDate(start), endDay = seoulDate(end);
   if (startDay < day && endDay > day) return "하루 동안";
-  if (startDay < day) return time.format(end)+"까지";
-  if (endDay > day) return time.format(start)+"부터";
-  return time.format(start)+" – "+time.format(end);
+  if (startDay < day) return clock.time(end)+"까지";
+  if (endDay > day) return clock.time(start)+"부터";
+  return clock.range(start,end);
 }
 
 function EventDetail({event, day, back, fromHome}: {event:VisibleEvent;day:string;back:string;fromHome:boolean}) {
   const title = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const clock = useClock();
   const start = new Date(event.startAt), end = new Date(event.endAt);
   const backLabel = fromHome ? "홈으로 돌아가기" : "캘린더로 돌아가기";
   useEffect(()=>{
@@ -73,8 +75,8 @@ function EventDetail({event, day, back, fromHome}: {event:VisibleEvent;day:strin
       <h2 tabIndex={-1} ref={title}>{event.title}</h2>
       <dl className="cl-facts">
         <div><dt>일시</dt><dd>
-          <time dateTime={event.startAt}>{fullDay.format(start)} {time.format(start)}</time>
-          <span> – </span><time dateTime={event.endAt}>{seoulDate(start)!==seoulDate(end) && fullDay.format(end)+" "}{time.format(end)}</time>
+          <time dateTime={event.startAt}>{fullDay.format(start)} {clock.time(start)}</time>
+          <span> – </span><time dateTime={event.endAt}>{seoulDate(start)!==seoulDate(end) && fullDay.format(end)+" "}{clock.time(end)}</time>
         </dd></div>
         <div><dt>장소</dt><dd>{event.location || "미정"}</dd></div>
       </dl>
@@ -85,6 +87,7 @@ function EventDetail({event, day, back, fromHome}: {event:VisibleEvent;day:strin
 
 export function CalendarWorkspace({workspace,itemId,params}: {workspace:WorkspaceSnapshot;itemId?:string;params:URLSearchParams}) {
   const { events } = workspace.activity;
+  const clock = useClock();
   const current = workspace.current;
   const today = seoulDate(new Date());
   const event = itemId ? events.find(row=>row.id===itemId) : undefined;
@@ -275,7 +278,7 @@ export function CalendarWorkspace({workspace,itemId,params}: {workspace:Workspac
       {daily.length ? <ul className="cl-agenda-list">{daily.map(item=><li key={item.id}>
         <a data-cl-origin={"agenda-"+item.id} data-scope={item.scope} href={calendarHref(view,item.id)}
           onClick={()=>remember("agenda-"+item.id,item.id)}>
-          <small className="cl-agenda-time">{dayTime(item,view.day)}</small>
+          <small className="cl-agenda-time">{dayTime(item,view.day,clock)}</small>
           <strong>{item.title}</strong>
           <span className="cl-agenda-meta"><i aria-hidden="true"/>{scopeLabels[item.scope]}{item.location && " · "+item.location}</span>
         </a>

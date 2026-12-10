@@ -5,14 +5,19 @@ import { ArrowLeft, ChevronRight, FileText, Megaphone, PencilLine, Pin, Plus } f
 import type { Notice } from "../lib/activity";
 import { canEditNotice, canPublishNotice } from "../lib/permissions";
 import { createNotice, updateNotice, type WorkspaceSnapshot } from "../lib/workspace";
+import type { Clock } from "../lib/time-format";
 import { Unavailable } from "./ActivityWorkspace";
+import { useClock } from "./ClockContext";
 import "./notices-workspace.css";
 
 const listUrl = "#notices";
 const shortDate = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric" });
-const longDate = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
+const longDay = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short" });
+
+// ‘12월 7일 (월) 오전 8:25’. 시각은 직원이 고른 표시 방식을 따른다.
+function postedAt(value: string, clock: Clock) {
+  return `${longDay.format(new Date(value))} ${clock.time(value)}`;
+}
 
 function noticeUrl(id: string, edit = false) {
   return listUrl + "/" + encodeURIComponent(id) + (edit ? "?edit=1" : "");
@@ -57,6 +62,7 @@ function NoticeList({ workspace, canPublish }: { workspace: WorkspaceSnapshot; c
 function NoticeDetail({ workspace, notice, canEdit }: { workspace: WorkspaceSnapshot; notice: Notice; canEdit: boolean }) {
   const author = workspace.employees.find(employee => employee.id === notice.authorId);
   const heading = useRef<HTMLHeadingElement>(null);
+  const clock = useClock();
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [notice.id]);
   return <section className="nt-workspace nt-reading">
     <a className="nt-back" href={listUrl}><ArrowLeft size={15} aria-hidden="true" />공지 목록으로</a>
@@ -68,8 +74,8 @@ function NoticeDetail({ workspace, notice, canEdit }: { workspace: WorkspaceSnap
       <div className="nt-byline">
         <span className="nt-author"><span className="ws-avatar" aria-hidden="true" data-color={author?.avatar}>{author?.name.slice(0,1) ?? "직"}</span>
           <span className="nt-sr">작성자 </span>{author?.name ?? "직원"}</span>
-        <span className="nt-published"><span className="nt-sr">게시일 </span><time dateTime={notice.createdAt}>{longDate.format(new Date(notice.createdAt))}</time></span>
-        {notice.updatedAt !== notice.createdAt && <span className="nt-modified">수정됨 <time dateTime={notice.updatedAt}>{longDate.format(new Date(notice.updatedAt))}</time></span>}
+        <span className="nt-published"><span className="nt-sr">게시일 </span><time dateTime={notice.createdAt}>{postedAt(notice.createdAt, clock)}</time></span>
+        {notice.updatedAt !== notice.createdAt && <span className="nt-modified">수정됨 <time dateTime={notice.updatedAt}>{postedAt(notice.updatedAt, clock)}</time></span>}
       </div>
       <p className="nt-body">{notice.body}</p>
     </article>

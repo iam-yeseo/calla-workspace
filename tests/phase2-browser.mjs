@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { devices } from 'playwright-core';
-import { runBrowserScenarios, selectAccount, target } from './browser-helpers.mjs';
+import { runBrowserScenarios, selectAccount, target, openAccountSwitch } from './browser-helpers.mjs';
 
 const historicalSales = '견적서의 장비 구성과 납기 안내를 같은 버전으로 맞췄습니다.';
 const historicalRental = '3번 랙의 무선 수신기 네 대를 점검하고 안테나 케이블까지 묶어 두었습니다.';
@@ -16,9 +16,7 @@ async function go(page, hash) {
 }
 
 async function switchTo(page, from, to) {
-  const header = page.locator('body');
-  await header.getByRole('button', { name: `${from} 계정 메뉴` }).click();
-  await page.getByRole('button', { name: '계정 전환' }).click();
+  await openAccountSwitch(page, from);
   await selectAccount(page, to, true);
   await page.getByRole('heading', { name: new RegExp(to), level: 1 }).waitFor();
 }

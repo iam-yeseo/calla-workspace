@@ -4,6 +4,10 @@ import { emptyShortcuts, type ShortcutSettings } from "./communications";
 
 export const AVATARS = ["indigo", "teal", "violet", "amber", "rose", "blue"] as const;
 
+// 시각 표시 방식. 직원이 내 프로필에서 고르며 기본값은 ‘오전/오후’다.
+export const TIME_FORMATS = ["12h", "24h"] as const;
+export type TimeFormat = typeof TIME_FORMATS[number];
+
 export interface CatalogEntry {
   id: string;
   name: string;
@@ -35,9 +39,11 @@ export interface WorkspaceSnapshot {
   roleGrants: Record<string, RoleGrant[]>;
   activity: ActivitySnapshot;
   shortcuts: ShortcutSettings;
+  /** 현재 계정의 개인 화면 설정. 다른 직원의 목록에는 싣지 않는다. */
+  preferences: { timeFormat: TimeFormat };
 }
 
-export type StoredEmployee = Omit<Employee, "rank" | "position">;
+export type StoredEmployee = Omit<Employee, "rank" | "position"> & { timeFormat?: TimeFormat };
 
 export interface WorkspaceRole extends CatalogEntry {
   grants: RoleGrant[];

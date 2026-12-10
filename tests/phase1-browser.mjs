@@ -18,7 +18,10 @@ async function desktop(page) {
   await selectAccount(page, '한서윤');
 
   await page.getByRole('heading', { level: 1, name: /한서윤/ }).waitFor();
-  await page.getByText('2026년 12월 8일 화요일', { exact: true }).waitFor();
+  // 홈 인사말은 Figma 홈 B처럼 연도 없이 서울 날짜만 보이고, 기계가 읽는 값에는 연도가 있다.
+  const seoulToday = page.getByRole('main').locator('.db-greeting time');
+  await page.getByText('12월 8일 화요일', { exact: true }).waitFor();
+  assert.equal(await seoulToday.getAttribute('datetime'), '2026-12-08');
   const nav = page.getByRole('navigation', { name: '메인 메뉴' });
   assert.equal(await nav.getByRole('link', { name: '관리자', exact: true }).count(), 0);
   await page.goto(new URL('#admin', target).href);

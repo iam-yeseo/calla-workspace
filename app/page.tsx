@@ -199,8 +199,8 @@ export default function Home() {
       </Dialog>}
       {panel === "profile" && <Dialog title="내 프로필" onClose={()=>setPanel(null)}>
         <ProfileSettings employee={employee} workspace={workspace} onCancel={()=>setPanel(null)}
-          onSave={async(extension,avatar)=>{
-            await apply(updateProfile(employee.id,{extension,avatar}));
+          onSave={async(extension,avatar,timeFormat)=>{
+            await apply(updateProfile(employee.id,{extension,avatar,timeFormat}));
             setPanel(null);
             setFeedback({message:"프로필을 저장했습니다."});
           }} />

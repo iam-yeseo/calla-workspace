@@ -41,6 +41,8 @@ export function changedEmployee(
   const next: StoredEmployee = {
     id: old?.id ?? newRecordId("emp"), name, extension, avatar, roleId,
     departmentId: input.departmentId, rankId: input.rankId, positionId: input.positionId, active: input.active,
+    // 관리자가 인사 정보를 고쳐도 본인이 고른 화면 설정은 그대로 둔다.
+    ...(old?.timeFormat ? { timeFormat: old.timeFormat } : {}),
   };
   checkEmployeeChange(scopes, old, next, config.roles);
   if (old && expected) {

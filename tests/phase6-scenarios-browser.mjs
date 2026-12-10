@@ -113,11 +113,9 @@ async function continuousDay(page) {
 
   // 같은 탭을 좁힌 후 로그아웃·로그인한다. 계정 포인터만 바뀌고 IndexedDB는 유지된다.
   await page.setViewportSize({ width: 390, height: 844 });
-  // 모바일 상세 화면에는 계정 메뉴가 없으므로 홈으로 나온다.
-  await go(page, '#home');
-  const banner = page.locator('body');
-  await page.getByRole('button', { name: '한서윤 계정 메뉴' }).tap();
-  await page.getByRole('button', { name: '로그아웃' }).tap();
+  // 모바일 상단에는 계정 버튼이 없으므로 더보기에서 로그아웃한다.
+  await go(page, '#more');
+  await main(page).getByRole('button', { name: '로그아웃' }).tap();
   await selectAccount(page, '한서윤');
   await main(page).getByRole('heading', { name: /한서윤/, level: 1 }).waitFor();
   await reviewDayOnMobile(page, source.id, '렌탈 장비 출고 점검', '렌탈 출고장');

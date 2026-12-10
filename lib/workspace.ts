@@ -1,11 +1,13 @@
 import {
   AVATARS,
+  TIME_FORMATS,
   createDemoData,
   type CatalogEntry,
   type Configuration,
   type DemoData,
   type Employee,
   type StoredEmployee,
+  type TimeFormat,
   type WorkspaceSnapshot,
 } from "./workspace-data";
 
@@ -31,8 +33,8 @@ import { changedCatalog, changedEmployee, changedGrants } from "./admin-commands
 
 export { GLOBAL_ONLY, PERMISSIONS, hasAdminAccess } from "./admin-policy";
 export type { CatalogKind, EmployeeInput, GrantScopes, PermissionKey, RoleGrant } from "./admin-policy";
-export { AVATARS };
-export type { CatalogEntry, Employee, WorkspaceSnapshot };
+export { AVATARS, TIME_FORMATS };
+export type { CatalogEntry, Employee, TimeFormat, WorkspaceSnapshot };
 export type { AttachmentMeta, CreateGroupInput, EditMessageInput, SendMessageInput } from "./messenger-types";
 export type { ChecklistChange, ChecklistItem, CreateTaskInput, CreateWorkLogInput, EditWorkLogInput, TaskStatusInput, WorkLog } from "./task-types";
 export type {
@@ -274,6 +276,7 @@ function validateData(configuration: Configuration | undefined, employees: Store
   const valid = employees.every(person =>
     typeof person.id === "string" && typeof person.name === "string" && typeof person.active === "boolean" &&
     typeof person.avatar === "string" && typeof person.extension === "string" &&
+    (person.timeFormat === undefined || TIME_FORMATS.includes(person.timeFormat)) &&
     configuration.roles.some(role => role.id === person.roleId) &&
     configuration.ranks.some(rank => rank.id === person.rankId) &&
     (person.positionId === null || configuration.positions.some(position => position.id === person.positionId)) &&
@@ -430,7 +433,8 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   return withWorkspace("readonly", data => {
     const actor = activeEmployee(data);
     const { roles, ranks, positions, departments } = data.configuration;
-    const employees: Employee[] = data.employees.map(({ rankId, positionId, ...employee }) => ({
+    // 개인 화면 설정은 다른 직원에게 넘기지 않고 현재 계정의 preferences로만 싣는다.
+    const employees: Employee[] = data.employees.map(({ rankId, positionId, timeFormat: _personal, ...employee }) => ({
       ...employee, rankId, positionId,
       rank: ranks.find(rank => rank.id === rankId)!.name,
       position: positions.find(position => position.id === positionId)?.name ?? "",
@@ -447,6 +451,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
       shortcuts: publicShortcuts(data.configuration, actor),
       employees,
       current: employees.find(person => person.id === actor?.id) ?? null,
+      preferences: { timeFormat: actor?.timeFormat ?? "12h" },
       departments,
       roles: roles.map(({ id, name }) => ({ id, name })),
     };
@@ -480,14 +485,16 @@ export async function signOut(): Promise<WorkspaceSnapshot> {
 
 export async function updateProfile(
   actorId: string,
-  profile: Pick<Employee, "extension" | "avatar">,
+  profile: Pick<Employee, "extension" | "avatar"> & { timeFormat?: TimeFormat },
 ): Promise<WorkspaceSnapshot> {
   await withWorkspace("readwrite", (data, tx) => {
     const actor = requireActor(data, actorId);
     const extension = typeof profile?.extension === "string" ? profile.extension.trim() : "";
     if (!/^\d{3,4}$/.test(extension)) throw new Error("가상 사내 내선은 숫자 3~4자리로 입력해 주세요.");
     if (!AVATARS.some(avatar => avatar === profile.avatar)) throw new Error("목록에서 프로필 색상을 선택해 주세요.");
-    tx.objectStore("employees").put({ ...actor, extension, avatar: profile.avatar });
+    const timeFormat = profile.timeFormat ?? actor.timeFormat;
+    if (timeFormat !== undefined && !TIME_FORMATS.includes(timeFormat)) throw new Error("시각 표시 방식을 목록에서 선택해 주세요.");
+    tx.objectStore("employees").put({ ...actor, extension, avatar: profile.avatar, ...(timeFormat ? { timeFormat } : {}) });
   });
   publishChange();
   return loadWorkspace();

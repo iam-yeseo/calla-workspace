@@ -70,3 +70,18 @@ export async function runBrowserScenarios(scriptUrl, scenarios) {
     await browser.close();
   }
 }
+
+/**
+ * 계정 전환 창을 연다. PC는 사이드바 아래 계정 메뉴에서, 767px 이하 모바일은 상단에 계정 버튼이 없으므로
+ * 더보기 화면의 ‘계정 전환’에서 연다.
+ */
+export async function openAccountSwitch(page, from) {
+  const narrow = await page.evaluate(() => matchMedia('(max-width: 767px)').matches);
+  if (narrow) {
+    await page.goto(new URL('#more', page.url()).href);
+    await page.getByRole('main').getByRole('button', { name: '계정 전환', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: from + ' 계정 메뉴' }).click();
+    await page.getByRole('button', { name: '계정 전환', exact: true }).click();
+  }
+}

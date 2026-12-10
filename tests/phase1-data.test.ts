@@ -91,10 +91,20 @@ test('로컬 데모의 계정별 저장·권한 재검사·재접속·초기화'
   await assert.rejects(updateProfile(original.id, { extension: 'invalid', avatar: 'teal' }));
   await updateProfile(original.id, { extension: newExtension, avatar: 'teal' });
   assert.equal((await loadWorkspace()).current?.extension, newExtension);
+  // 시각 표시는 기본이 오전/오후이고, 고른 방식은 그 직원에게만 적용된다.
+  assert.equal((await loadWorkspace()).preferences.timeFormat, '12h');
+  await assert.rejects(updateProfile(original.id, { extension: newExtension, avatar: 'teal', timeFormat: 'sundial' as never }));
+  await updateProfile(original.id, { extension: newExtension, avatar: 'teal', timeFormat: '24h' });
+  const twentyFour = await loadWorkspace();
+  assert.equal(twentyFour.preferences.timeFormat, '24h');
+  assert.equal('timeFormat' in twentyFour.employees.find(employee => employee.id === original.id)!, false, '다른 직원 목록에 개인 설정이 실리지 않음');
+  await updateProfile(original.id, { extension: newExtension, avatar: 'teal' });
+  assert.equal((await loadWorkspace()).preferences.timeFormat, '24h', '시각을 고르지 않은 저장은 기존 선택을 유지');
 
   const tech = await signIn('emp-tech');
   assert.equal(tech.current?.id, 'emp-tech');
   assert.notEqual(tech.current?.extension, newExtension);
+  assert.equal(tech.preferences.timeFormat, '12h', '다른 직원의 시각 표시 선택이 넘어가지 않음');
   await assert.rejects(updateProfile(original.id, { extension: '111', avatar: 'blue' }));
   await assert.rejects(resetDemo('emp-tech'));
   await signOut();

@@ -167,8 +167,9 @@ async function accessibility(page) {
   await main(page).getByRole('heading', {name:'관리자', level:1}).waitFor();
   await check('관리자');
   await page.setViewportSize({width:390, height:844});
-  await page.getByRole('button', {name:'이정민 계정 메뉴'}).click();
-  await page.getByRole('button', {name:'내 프로필'}).click();
+  // 모바일 상단에는 계정 버튼이 없고 프로필은 더보기에서 연다.
+  await page.goto(new URL('#more', target).href);
+  await main(page).getByRole('button', {name:'내 프로필'}).click();
   const profile = page.getByRole('dialog', {name:'내 프로필'});
   await profile.waitFor();
   await check('390px 프로필 편집');

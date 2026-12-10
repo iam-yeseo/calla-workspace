@@ -25,13 +25,17 @@ async function route(page, hash) {
   await page.evaluate(value => { window.location.hash = value; }, hash);
 }
 
-async function chooseFromHeader(page, from, to) {
-  const banner = page.getByRole('banner');
-  const toggle = banner.getByRole('button', { name: from + ' 계정 메뉴' });
-  await toggle.focus();
-  await toggle.press('Enter');
-  await banner.getByRole('button', { name: '계정 전환', exact: true }).press('Enter');
+// 모바일 상단에는 계정 버튼이 없다. 더보기의 ‘계정 전환’을 키보드로 연다.
+async function chooseFromMore(page, from, to) {
+  await route(page, '#more');
+  await signedInAs(page, from);
+  await page.getByRole('main').getByRole('button', { name: '계정 전환', exact: true }).press('Enter');
   await selectAccount(page, to, true);
+}
+
+// 모바일에서는 사이드바(계정 메뉴)가 숨겨져 있으므로 DOM에 붙은 계정 버튼 이름으로 현재 계정을 확인한다.
+function signedInAs(page, name) {
+  return page.locator(`.ws-account-toggle[aria-label="${name} 계정 메뉴"]`).waitFor({ state: 'attached' });
 }
 
 async function accountDialogs(page) {
@@ -52,10 +56,10 @@ async function accountDialogs(page) {
   await fits(page);
   await selectAccount(page, '이정민');
   await page.waitForFunction(() => document.activeElement?.tagName === 'MAIN');
-  const banner = page.getByRole('banner');
-  const account = banner.getByRole('button', { name: '이정민 계정 메뉴' });
+  assert.equal(await page.getByRole('banner').getByRole('button', { name: /계정 메뉴/ }).count(), 0, '모바일 상단에는 계정 버튼이 없음');
+  await more(page);
+  const account = page.getByRole('main').getByRole('button', { name: '내 프로필' });
   await account.press('Enter');
-  await banner.getByRole('button', { name: '내 프로필' }).press('Enter');
   const profile = page.getByRole('dialog', { name: '내 프로필' });
   await profile.waitFor();
   await fits(page, profile);
@@ -68,15 +72,14 @@ async function accountDialogs(page) {
   assert.ok(await active(save), '첫 버튼 앞에서 마지막 버튼으로 순환');
   await page.keyboard.press('Escape');
   await profile.waitFor({ state: 'hidden' });
-  assert.ok(await active(account), '키보드로 펼친 계정 메뉴 버튼에 초점 복귀');
-  await account.press('Enter');
-  await banner.getByRole('button', { name: '계정 전환' }).press('Enter');
+  assert.ok(await active(account), '키보드로 연 더보기의 내 프로필 버튼에 초점 복귀');
+  const switcher = page.getByRole('main').getByRole('button', { name: '계정 전환', exact: true });
+  await switcher.press('Enter');
   const picker = page.getByRole('dialog', { name: '계정 전환' });
   await fits(page, picker);
   await page.keyboard.press('Escape');
-  assert.ok(await active(account));
+  assert.ok(await active(switcher));
 
-  await more(page);
   const main = page.getByRole('main');
   const openProfile = main.getByRole('button', { name: '내 프로필' });
   await openProfile.tap();
@@ -111,7 +114,7 @@ async function accountDialogs(page) {
   await openProfile.tap();
   assert.notEqual(await profile.getByLabel('사내 내선번호').inputValue(), '7813');
   await page.keyboard.press('Escape');
-  await chooseFromHeader(page, '이정민', '한서윤');
+  await chooseFromMore(page, '이정민', '한서윤');
   await more(page);
   assert.equal(await main.getByRole('link', { name: '관리자' }).count(), 0);
   await main.getByRole('button', { name: '로그아웃' }).press('Enter');
@@ -153,8 +156,8 @@ async function directoryAndAccess(page) {
   const sibling = await page.context().newPage();
   try {
     await sibling.goto(target);
-    await chooseFromHeader(sibling, '한서윤', '이정민');
-    await page.getByRole('banner').getByRole('button', { name: '이정민 계정 메뉴' }).waitFor();
+    await chooseFromMore(sibling, '한서윤', '이정민');
+    await signedInAs(page, '이정민');
     await route(page, dmHash);
     await main.getByRole('heading', { name: '이 화면을 열 수 없습니다' }).waitFor();
     assert.equal(await main.getByRole('textbox', { name: '메시지 작성' }).count(), 0);
@@ -164,8 +167,8 @@ async function directoryAndAccess(page) {
     await edit.press('Enter');
     const editor = page.getByRole('dialog', { name: '직원 계정 수정' });
     await editor.getByLabel('이름', { exact: true }).fill('저장하지 않은 관리 입력');
-    await chooseFromHeader(sibling, '이정민', '김도현');
-    await page.getByRole('banner').getByRole('button', { name: '김도현 계정 메뉴' }).waitFor();
+    await chooseFromMore(sibling, '이정민', '김도현');
+    await signedInAs(page, '김도현');
     await editor.waitFor({ state: 'hidden' });
     await route(page, '#admin');
     await main.getByRole('heading', { name: '이 화면을 열 수 없습니다' }).waitFor();
@@ -173,25 +176,25 @@ async function directoryAndAccess(page) {
     await route(page, '#directory/emp-tech-member');
     await main.getByRole('heading', { name: '강이준', exact: true }).waitFor();
 
-    await chooseFromHeader(sibling, '김도현', '한서윤');
-    await page.getByRole('banner').getByRole('button', { name: '한서윤 계정 메뉴' }).waitFor();
+    await chooseFromMore(sibling, '김도현', '한서윤');
+    await signedInAs(page, '한서윤');
     await route(page, dmHash);
     assert.equal(await composer.inputValue(), '', '계정 전환으로 이전 임시 작성 내용 삭제');
 
-    await chooseFromHeader(sibling, '한서윤', '이정민');
-    await page.getByRole('banner').getByRole('button', { name: '이정민 계정 메뉴' }).waitFor();
+    await chooseFromMore(sibling, '한서윤', '이정민');
+    await signedInAs(page, '이정민');
     await route(page, '#admin');
     await edit.press('Enter');
     await editor.getByLabel('계정 상태').selectOption('inactive');
     await editor.getByRole('button', { name: '저장', exact: true }).press('Enter');
     await editor.waitFor({ state: 'hidden' });
-    await chooseFromHeader(sibling, '이정민', '김도현');
-    await page.getByRole('banner').getByRole('button', { name: '김도현 계정 메뉴' }).waitFor();
+    await chooseFromMore(sibling, '이정민', '김도현');
+    await signedInAs(page, '김도현');
     await route(page, '#directory/emp-tech-member');
     assert.ok(await main.getByRole('button', { name: '1:1 대화 보기' }).isDisabled(), '기존 대화 없는 비활성 직원');
     assert.ok(await main.getByRole('button', { name: '업무 요청하기' }).isDisabled());
-    await chooseFromHeader(sibling, '김도현', '한서윤');
-    await page.getByRole('banner').getByRole('button', { name: '한서윤 계정 메뉴' }).waitFor();
+    await chooseFromMore(sibling, '김도현', '한서윤');
+    await signedInAs(page, '한서윤');
     await route(page, '#directory/emp-tech-member');
     await main.getByRole('link', { name: '1:1 대화 보기' }).press('Enter');
     await main.locator('a').filter({ hasText: '강이준' }).first().press('Enter');

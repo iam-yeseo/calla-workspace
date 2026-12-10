@@ -17,17 +17,20 @@ import { MessageRow } from "./MessageRow";
 import { employeeDetail } from "./messenger-employee-label";
 import { ConversationSettings } from "./ConversationSettings";
 import { readNameDetail, saveNameDetail, systemText, type NameDetail } from "./messenger-display";
+import type { Clock } from "../lib/time-format";
 import { Unavailable } from "./ActivityWorkspace";
+import { useClock } from "./ClockContext";
 import "./messenger-workspace.css";
 
 const kindLabels = { dm: "개인 메시지", group: "그룹 채팅", department: "부서별 채널" };
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short" });
-const timeFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// 같은 분에 보낸 메시지인지 비교할 때만 쓴다. 화면에 보이는 시각은 직원의 표시 방식(useClock)을 따른다.
+const minuteKey = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const dateKey = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
 
-function timestamp(value: string) {
+function timestamp(value: string, clock: Clock) {
   const date = new Date(value);
-  return dateKey.format(date) === dateKey.format(new Date()) ? timeFormat.format(date) : dayFormat.format(date);
+  return dateKey.format(date) === dateKey.format(new Date()) ? clock.time(date) : dayFormat.format(date);
 }
 
 // 대화에서 돌아갈 목록 주소. 업무 작성처럼 메신저 밖을 다녀와도 남도록 이 탭에 직원별로 적어 둔다.
@@ -144,6 +147,7 @@ function SearchPane({workspace, query, setQuery, position}: {
   workspace: WorkspaceSnapshot; query: string; setQuery: (query: string) => void; position: RefObject<number>;
 }) {
   const resultsPane = useRef<HTMLDivElement>(null);
+  const clock = useClock();
   useLayoutEffect(() => { if (resultsPane.current) resultsPane.current.scrollTop = position.current; }, [position,query]);
   const needle = query.trim().toLocaleLowerCase("ko-KR");
   const results = needle ? workspace.activity.messages.filter(message => !message.deletedAt && message.body.toLocaleLowerCase("ko-KR").includes(needle)) : [];
@@ -161,7 +165,7 @@ function SearchPane({workspace, query, setQuery, position}: {
           const before = message.body.slice(Math.max(0,start - 40), start);
           const after = message.body.slice(start + needle.length, start + needle.length + 80);
           return <a key={message.id} href={conversationHref(message.conversationId,{message:message.id,from:"search"})}>
-            <div><strong>{channel?.title}</strong><small>{author?.name} · {timestamp(message.createdAt)}{message.threadRootId ? " · 스레드" : ""}</small></div>
+            <div><strong>{channel?.title}</strong><small>{author?.name} · {timestamp(message.createdAt, clock)}{message.threadRootId ? " · 스레드" : ""}</small></div>
             <span>{start > 40 ? "…" : ""}{before}<mark>{message.body.slice(start,start + needle.length)}</mark>{after}{start+needle.length+after.length < message.body.length ? "…" : ""}</span>
           </a>;
         })}
@@ -347,7 +351,7 @@ function ChatPane({workspace,conversation,all,rows,focusId,root,reply,closeHref,
         // 스레드에서는 원문과 첫 답글 사이에 구분선이 있으므로 둘을 한 묶음으로 잇지 않는다.
         const next = thread && index === 0 ? undefined : rows[index+1];
         const grouped = !(thread && index === 1) && sameRun(previous,message);
-        const showTime = !(sameRun(message,next) && timeFormat.format(new Date(message.createdAt)) === timeFormat.format(new Date(next!.createdAt)));
+        const showTime = !(sameRun(message,next) && minuteKey.format(new Date(message.createdAt)) === minuteKey.format(new Date(next!.createdAt)));
         return <div className="ms-feed-entry" key={message.id} data-new={initialIds.has(message.id) ? undefined : "true"}>
           {!thread && firstDay && <div className="ms-date-divider"><span>{day}</span></div>}
           {thread && index === 1 && <div className="ms-thread-divider">답글 {rows.length-1}개</div>}

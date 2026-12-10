@@ -5,6 +5,7 @@ import { ClipboardCheck, FileText, ImageOff, Link2, ListTree, MessageSquare, Mor
 import type { VisibleMessage } from "../lib/activity";
 import { isPreviewableImage, REACTION_EMOJIS, type AttachmentMeta } from "../lib/messenger-types";
 import type { CatalogEntry, Employee, WorkspaceSnapshot } from "../lib/workspace";
+import { useClock } from "./ClockContext";
 import { Dialog } from "./Dialog";
 import { attachmentDescription } from "./attachment-format";
 import { employeeDetail } from "./messenger-employee-label";
@@ -36,7 +37,6 @@ interface RowProps {
   onOpenTask: (id: string) => void;
 }
 
-const time = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" });
 const emojiLabels: Record<string, string> = {
   "👍": "좋아요", "❤️": "하트", "✅": "확인", "🎉": "축하", "👀": "살펴볼게요", "🙏": "감사해요",
 };
@@ -97,6 +97,7 @@ const tapsBubble = () => window.matchMedia("(max-width: 767px)").matches;
 export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [], replyTo, highlighted = false, inThread = false,
   grouped = false, showTime = true, direct = false, nameDetail,
   onReply, onThread, onEdit, onTask, onDelete, onReact, onAttachment, onOpenTask }: RowProps) {
+  const clock = useClock();
   const [menu, setMenu] = useState<"actions" | "emoji" | null>(null);
   const [fromBubble, setFromBubble] = useState(false);
   const [placement, setPlacement] = useState({ left: 0, top: 0, maxHeight: 280, "--menu-origin": "top right" } as CSSProperties & { "--menu-origin": string });
@@ -224,7 +225,7 @@ export function MessageRow({ workspace, message, replyCount = 0, linkedTasks = [
           {own && !deleted && <span className="mr-read" title={readers}>
             {direct ? (readerIds.size ? "읽음" : "안 읽음") : "읽음 " + readerIds.size + "명"}</span>}
           <span className="mr-when">{!deleted && message.editedAt && <small>수정됨</small>}
-            <time className={showTime ? undefined : "mr-sr-only"} dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time></span>
+            <time className={showTime ? undefined : "mr-sr-only"} dateTime={message.createdAt}>{clock.time(message.createdAt)}</time></span>
         </div>
         {!deleted && <div className="mr-actions" ref={anchor} onKeyDown={event => {
           if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu(); }

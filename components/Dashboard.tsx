@@ -6,14 +6,14 @@ import {
 import type { ReactNode } from "react";
 import type { WorkspaceSnapshot } from "../lib/workspace";
 import { seoulDate, sortTasksByDue, type VisibleTask } from "../lib/activity";
+import { useClock } from "./ClockContext";
 import { TaskPriorityLabel, TaskStatusLabel, dueLabel, overdueDays } from "./TaskLabels";
 import "./dashboard.css";
 
 const koreanDate = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "long",
+  timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long",
 });
 const shortDate = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", weekday: "short" });
-const clockTime = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit", hour12: true });
 const seoulHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", hourCycle: "h23" });
 const scopeName = { personal: "개인", department: "부서", company: "전사" };
 const HOME_ROWS = 5;
@@ -21,15 +21,6 @@ const HOME_ROWS = 5;
 function compactDate(value: Date) {
   const parts = Object.fromEntries(shortDate.formatToParts(value).map(part => [part.type, part.value]));
   return `${parts.month}.${parts.day} (${parts.weekday})`;
-}
-
-function timeRange(startAt: string, endAt: string) {
-  const start = clockTime.format(new Date(startAt));
-  const end = clockTime.format(new Date(endAt));
-  // 같은 오전·오후면 한 번만 쓴다: "오전 9:30 – 10:00"
-  const [startHalf, startClock] = start.split(" ");
-  const [endHalf, endClock] = end.split(" ");
-  return startHalf === endHalf && endClock ? `${startHalf} ${startClock} – ${endClock}` : `${start} – ${end}`;
 }
 
 function Card({ title, count, href, more, children, className }: {
@@ -48,6 +39,7 @@ function Card({ title, count, href, more, children, className }: {
 
 export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot; params: URLSearchParams }) {
   const { current, employees, activity } = workspace;
+  const clock = useClock();
   if (!current) return null;
   const now = new Date();
   const today = seoulDate(now);
@@ -59,10 +51,6 @@ export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot;
   const rows = requestedTab ? requested : mine;
   const hour = Number(seoulHour.format(now));
   const greeting = hour >= 5 && hour < 12 ? "좋은 아침입니다" : "안녕하세요";
-  const summary = counts.overdue || counts.dueToday
-    ? [counts.overdue ? `기한이 지난 업무 ${counts.overdue}건` : "", counts.dueToday ? `오늘 마감인 업무 ${counts.dueToday}건` : ""]
-      .filter(Boolean).join(", ") + "이 있습니다."
-    : counts.open ? `처리할 업무 ${counts.open}건이 있습니다.` : "오늘 처리할 업무가 없습니다.";
   const stats = [
     { name: "내 미완료 업무", short: "미완료 업무", value: counts.open, unit: "건", href: "#tasks?status=open", icon: ClipboardList, tone: "primary" },
     { name: "오늘 마감", short: "오늘 마감", value: counts.dueToday, unit: "건", href: "#tasks?status=open&due=today", icon: Clock3, tone: "warning" },
@@ -81,7 +69,8 @@ export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot;
     <div className="db-home">
       <header className="db-greeting">
         <h1>{greeting}, {current.name} 님</h1>
-        <p><time dateTime={today}>{koreanDate.format(now)}</time><span aria-hidden="true"> · </span><span>{summary}</span></p>
+        {/* 할 일 요약은 바로 아래 수치가 보여 주므로 인사말에는 날짜만 둔다(Figma 홈 B). */}
+        <p><time dateTime={today}>{koreanDate.format(now)}</time></p>
       </header>
 
       <nav className="db-stats" aria-label="업무 및 메시지 요약">
@@ -140,7 +129,7 @@ export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot;
               {activity.todayEvents.map(event => (
                 <li key={event.id}>
                   <a className="db-event" href={`#calendar/${encodeURIComponent(event.id)}?from=home`} data-scope={event.scope}>
-                    <span className="db-event-time"><time dateTime={event.startAt}>{timeRange(event.startAt, event.endAt)}</time></span>
+                    <span className="db-event-time"><time dateTime={event.startAt}>{clock.range(event.startAt, event.endAt)}</time></span>
                     <strong>{event.title}</strong>
                     <small>{[scopeName[event.scope] + " 일정", event.location].filter(Boolean).join(" · ")}</small>
                   </a>
@@ -170,7 +159,7 @@ export function Dashboard({ workspace, params }: { workspace: WorkspaceSnapshot;
                       </span>
                       <span className="db-message-aside">
                         <time dateTime={latest.createdAt} title={koreanDate.format(sent)}>
-                          {seoulDate(sent) === today ? clockTime.format(sent) : compactDate(sent)}
+                          {seoulDate(sent) === today ? clock.time(sent) : compactDate(sent)}
                         </time>
                         {unread > 0 && <span className="db-unread"><span aria-hidden="true">{unread > 99 ? "99+" : unread}</span><span className="sr-only">읽지 않음 {unread}개</span></span>}
                       </span>

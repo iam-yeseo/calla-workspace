@@ -90,7 +90,6 @@ async function keyboardAndNamesakes(page) {
   await editor.getByLabel('이름', {exact:true}).fill('최민재');
   await editor.getByRole('button', {name:'저장',exact:true}).click();
   await editor.waitFor({state:'hidden'});
-  const header = page.locator('body');
   await page.getByRole('button', {name:'이정민 계정 메뉴'}).click();
   await page.getByRole('button', {name:'계정 전환'}).click();
   await selectAccount(page, '한서윤', true);

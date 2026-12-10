@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeftRight, Bell, Building2, CalendarDays, ChevronRight, ClipboardList, Ellipsis, EllipsisVertical,
   House, LogOut, Megaphone, MessagesSquare, PanelLeftClose, PanelLeftOpen, Plus,
@@ -8,6 +8,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { hasAdminAccess, type WorkspaceSnapshot } from "../lib/workspace";
+import { createClock } from "../lib/time-format";
+import { ClockContext } from "./ClockContext";
 import { Brand } from "./Brand";
 import { AdminWorkspace } from "./AdminWorkspace";
 import { Dashboard } from "./Dashboard";
@@ -88,8 +90,8 @@ interface AccountActions {
   onLogout: () => void;
 }
 
-function AccountMenu({ person, department, side = false, onProfile, onSwitch, onLogout }: AccountActions & {
-  person: Person; department: string; side?: boolean;
+function AccountMenu({ person, department, onProfile, onSwitch, onLogout }: AccountActions & {
+  person: Person; department: string;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -119,16 +121,16 @@ function AccountMenu({ person, department, side = false, onProfile, onSwitch, on
     action();
   }
   return (
-    <div className={side ? "ws-account ws-account-side" : "ws-account ws-account-top"} ref={container}
+    <div className="ws-account ws-account-side" ref={container}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
       <button type="button" ref={toggle} className="ws-account-toggle" aria-expanded={open}
-        aria-label={person.name + " 계정 메뉴"} title={side ? person.name + " 계정 메뉴" : undefined} onClick={() => setOpen(!open)}>
+        aria-label={person.name + " 계정 메뉴"} title={person.name + " 계정 메뉴"} onClick={() => setOpen(!open)}>
         <Avatar person={person} />
-        {side && <span className="ws-account-name"><strong>{person.name}</strong></span>}
-        {side && <EllipsisVertical className="ws-account-more" size={18} aria-hidden="true" />}
+        <span className="ws-account-name"><strong>{person.name}</strong></span>
+        <EllipsisVertical className="ws-account-more" size={18} aria-hidden="true" />
       </button>
       {/* 부서·직급은 버튼 이름에 섞이지 않게 버튼 밖에 두고 같은 카드 안에 겹쳐 보인다. */}
-      {side && <small className="ws-account-sub">{[department, person.rank].filter(Boolean).join(" · ")}</small>}
+      <small className="ws-account-sub">{[department, person.rank].filter(Boolean).join(" · ")}</small>
       {open && <div className="ws-account-menu">
         <button type="button" onClick={() => invoke(onProfile)}><UserRound />내 프로필</button>
         <button type="button" onClick={() => invoke(onSwitch)}><ArrowLeftRight />계정 전환</button>
@@ -229,6 +231,8 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
     main.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }],
       { duration: still ? 150 : 240, easing: "cubic-bezier(.23,1,.32,1)" });
   }, [viewName, detail, person?.id, page]);
+  const timeFormat = workspace.preferences.timeFormat;
+  const clock = useMemo(() => createClock(timeFormat), [timeFormat]);
   if (!person?.active) return null;
   const department = workspace.departments.find((item) => item.id === person.departmentId)?.name ?? "소속 미지정";
   const actions = { onProfile, onSwitch, onLogout };
@@ -255,6 +259,7 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
     </a>;
   }
   return (
+    <ClockContext.Provider value={clock}>
     <div className="ws-shell" key={person.id} data-sidebar={collapsed ? "collapsed" : "expanded"} data-depth={detail ? "detail" : "root"}>
       <a className="ws-skip" href="#ws-content" onClick={(event) => { event.preventDefault(); document.getElementById("ws-content")?.focus(); }}>본문으로 건너뛰기</a>
       <aside className="ws-sidebar">
@@ -272,7 +277,7 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
           {(admin ? [...companyPages, "admin" as const] : companyPages).map(navLink)}
         </nav>
         <Shortcuts shortcuts={workspace.shortcuts} compact={collapsed} />
-        <div className="ws-sidebar-foot"><AccountMenu person={person} department={department} side {...actions} /></div>
+        <div className="ws-sidebar-foot"><AccountMenu person={person} department={department} {...actions} /></div>
       </aside>
       <div className="ws-main">
         <header className="ws-header">
@@ -286,7 +291,7 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
               {unchecked > 0 && <span className="ws-bell-count" key={unchecked} aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
             </a>
             {showRequest && <a className="ws-top-action" href={requestHref}><Plus size={18} aria-hidden="true" />업무 요청</a>}
-            <AccountMenu person={person} department={department} {...actions} />
+            {/* 모바일 상단에는 종만 둔다. 내 프로필·계정 전환·로그아웃은 더보기에서 연다. */}
           </div>
         </header>
         <main id="ws-content" ref={content} aria-label={title} data-page={page ?? "denied"}
@@ -320,5 +325,6 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
         })}
       </nav>
     </div>
+    </ClockContext.Provider>
   );
 }
