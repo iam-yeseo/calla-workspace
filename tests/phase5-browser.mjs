@@ -226,7 +226,7 @@ async function notices(page) {
   const revision = '행사 전날 오후 2시까지 렌탈팀에 요청하세요.';
   await start(page, '서지우');
   await go(page, '#notices');
-  await main(page).getByRole('link', { name: '공지 작성' }).click();
+  await page.getByRole('banner').getByRole('link', { name: '공지 작성' }).click();
   const form = main(page).getByRole('form', { name: '공지 작성' });
   await form.getByLabel('제목', { exact: true }).fill(title);
   await form.getByRole('textbox', { name: '본문', exact: true }).fill(body);
@@ -254,7 +254,7 @@ async function notices(page) {
   await detail.getByText(revision, { exact: true }).waitFor();
   await switchTo(page, '서지우', '문지안');
   await go(page, '#notices');
-  await main(page).getByRole('link', { name: '공지 작성' }).waitFor();
+  await page.getByRole('banner').getByRole('link', { name: '공지 작성' }).waitFor();
   await list.getByRole('link').filter({ hasText: title }).click();
   await detail.getByText(revision, { exact: true }).waitFor();
   assert.equal(await detail.getByRole('link', { name: '공지 수정' }).count(), 0);
@@ -262,7 +262,7 @@ async function notices(page) {
   await switchTo(page, '문지안', '한서윤');
   await go(page, '#notices');
   await list.getByRole('link').filter({ hasText: title }).waitFor();
-  assert.equal(await main(page).getByRole('link', { name: '공지 작성' }).count(), 0);
+  assert.equal(await page.getByRole('link', { name: '공지 작성' }).count(), 0);
   await deny(page, '#notices/new', title);
   await deny(page, editPath, revision);
 }

@@ -131,7 +131,9 @@ async function directoryAndAccess(page) {
   const main = page.getByRole('main');
   await more(page);
   await main.getByRole('link', { name: '조직도' }).tap();
-  await touchSize(main.getByRole('navigation', { name: '조직 하위 메뉴' }).getByRole('link', { name: '조직도' }));
+  // 조직도 안의 하위 메뉴는 없앴다(Figma 조직 B). 부서 줄이 손가락 크기를 지키고, 직원 목록은 더보기에서 연다.
+  await touchSize(main.getByRole('link', { name: '영업팀 직원 목록', exact: true }));
+  await more(page);
   await main.getByRole('link', { name: '직원 목록', exact: true }).tap();
   const search = main.getByLabel('직원 검색');
   await search.fill('검색 결과 없음');

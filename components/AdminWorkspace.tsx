@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, ExternalLink, ListTree, PencilLine, Plus, RotateCcw, ShieldCheck, UsersRound, type LucideIcon } from "lucide-react";
+import { PencilLine, Plus, RotateCcw } from "lucide-react";
 import { saveCatalogEntry, type CatalogEntry, type PermissionKey, type WorkspaceSnapshot } from "../lib/workspace";
 import { AdminEditor } from "./AdminEditor";
 import { AdminEmployees } from "./AdminEmployees";
@@ -12,12 +12,12 @@ import "./admin-workspace.css";
 type Catalog = "departments" | "ranks" | "positions";
 type AdminTab = "employees" | "departments" | "titles" | "permissions" | "shortcuts";
 
-const sections: { id: AdminTab; name: string; icon: LucideIcon; requires: PermissionKey[] }[] = [
-  { id: "employees", name: "직원 계정", icon: UsersRound, requires: ["employees.manage", "roles.assign"] },
-  { id: "departments", name: "부서", icon: Building2, requires: ["departments.manage"] },
-  { id: "titles", name: "직급·직책", icon: ListTree, requires: ["titles.manage"] },
-  { id: "permissions", name: "접근 권한", icon: ShieldCheck, requires: ["permissions.manage"] },
-  { id: "shortcuts", name: "외부 프로그램", icon: ExternalLink, requires: ["shortcuts.manage"] },
+const sections: { id: AdminTab; name: string; requires: PermissionKey[] }[] = [
+  { id: "employees", name: "직원 계정", requires: ["employees.manage", "roles.assign"] },
+  { id: "departments", name: "부서", requires: ["departments.manage"] },
+  { id: "titles", name: "직급·직책", requires: ["titles.manage"] },
+  { id: "permissions", name: "접근 권한", requires: ["permissions.manage"] },
+  { id: "shortcuts", name: "외부 프로그램", requires: ["shortcuts.manage"] },
 ];
 const catalogName: Record<Catalog, string> = { departments: "부서", ranks: "직급", positions: "직책" };
 
@@ -43,11 +43,11 @@ function CatalogPanel({ kind, workspace, onSaved }: { kind: Catalog; workspace: 
   const editing = records.find(item => item.id === editor);
   const label = catalogName[kind];
   return <section className="adm-section">
-    <div className="adm-section-heading"><h2>{label} <span>{records.length}개</span></h2>
-      {scope === null && <button className="adm-secondary" onClick={() => setEditor("new")}><Plus size={16} />{label} 추가</button>}
+    <div className="adm-section-heading"><h2>{label} {records.length}개</h2>
+      {scope === null && <button type="button" className="adm-tint" onClick={() => setEditor("new")}><Plus size={16} aria-hidden="true" />{label} 추가</button>}
     </div>
     <ul className="adm-catalog">{records.map(item => <li key={item.id}>
-      <span>{item.name}</span><button type="button" className="adm-icon" aria-label={item.name + " 이름 수정"} onClick={() => setEditor(item.id)}><PencilLine size={16} /></button>
+      <span>{item.name}</span><button type="button" className="adm-icon" aria-label={item.name + " 이름 수정"} onClick={() => setEditor(item.id)}><PencilLine size={18} aria-hidden="true" /></button>
     </li>)}</ul>
     {!records.length && <p className="adm-empty">등록된 항목이 없습니다.</p>}
     {(editing || (editor === "new" && scope === null)) &&
@@ -64,15 +64,15 @@ export function AdminWorkspace({ workspace, onReset }: { workspace: WorkspaceSna
   if (!workspace.current?.active || (!tabs.length && !canReset)) {
     return <p role="alert">현재 계정으로 관리자 화면을 열 수 없습니다.</p>;
   }
+  // Figma 관리자 B: 카드 한 장 위쪽에 탭 줄과 데모 초기화, 그 아래에 선택한 탭의 내용이 이어진다.
   return <div className="adm-workspace">
-    <div className="adm-heading"><h1>관리자</h1>
-      {canReset && <button type="button" className="adm-secondary" onClick={onReset}><RotateCcw size={15} />데모 초기화</button>}
+    <h1 className="sr-only">관리자</h1>
+    <div className="adm-topbar">
+      {tabs.length > 0 && <div className="adm-tabs" role="group" aria-label="관리 메뉴">{tabs.map(({ id, name }) =>
+        <button type="button" key={id} aria-pressed={selected === id} onClick={() => { setSelection(id); setFeedback(""); }}>{name}</button>
+      )}</div>}
+      {canReset && <button type="button" className="adm-tint adm-reset" onClick={onReset} title="데모 초기화"><RotateCcw size={18} aria-hidden="true" /><span>데모 초기화</span></button>}
     </div>
-    {tabs.length > 0 && <div className="adm-tabs" role="group" aria-label="관리 메뉴">{tabs.map(({ id, name, icon: Icon }) =>
-      <button type="button" key={id} aria-pressed={selected === id} onClick={() => { setSelection(id); setFeedback(""); }}>
-        <Icon size={16} aria-hidden="true" />{name}
-      </button>
-    )}</div>}
     <div className="adm-feedback" role="status">{feedback}</div>
     {selected === "employees" && <AdminEmployees workspace={workspace} onSaved={setFeedback} />}
     {selected === "departments" && <CatalogPanel kind="departments" workspace={workspace} onSaved={setFeedback} />}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PencilLine, Plus, Search, UsersRound } from "lucide-react";
+import { ChevronDown, PencilLine, Plus, Search, UsersRound } from "lucide-react";
 import { createEmployee, updateEmployee, type Employee, type EmployeeInput, type PermissionKey, type WorkspaceSnapshot } from "../lib/workspace";
 import { AdminEditor } from "./AdminEditor";
 
@@ -87,15 +87,16 @@ export function AdminEmployees({ workspace, onSaved }: { workspace: WorkspaceSna
   const departments = workspace.departments.filter(item => visibleToActor(item.id));
   const visible = people.filter(person => person.name.includes(query.trim()) && (!filter || filter === (person.departmentId ?? "unassigned")));
   return <section className="adm-section">
-    <div className="adm-section-heading"><h2>직원 계정 <span>{people.length}명</span></h2>
-      {employeeScope !== undefined && <button type="button" className="adm-primary" onClick={() => setEditor("new")}><Plus size={16} />직원 추가</button>}
-    </div>
-    <div className="adm-filters">
-      <label className="adm-search"><Search size={16} /><input aria-label="직원 이름 검색" placeholder="직원 이름 검색" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <select aria-label="부서 필터" value={filter} onChange={event => setFilter(event.target.value)}>
-        <option value="">전체 부서</option>{departments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        {visibleToActor(null) && <option value="unassigned">소속 미지정</option>}
-      </select>
+    <div className="adm-toolbar">
+      <h2 className="adm-count">직원 계정 {people.length}명</h2>
+      <div className="adm-filters">
+        <label className="adm-search"><Search size={20} aria-hidden="true" /><input aria-label="직원 이름 검색" placeholder="직원 이름 검색" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label className="adm-select"><select aria-label="부서 필터" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="">전체 부서</option>{departments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {visibleToActor(null) && <option value="unassigned">소속 미지정</option>}
+        </select><ChevronDown size={18} aria-hidden="true" /></label>
+      </div>
+      {employeeScope !== undefined && <button type="button" className="adm-primary" onClick={() => setEditor("new")}><Plus size={16} aria-hidden="true" />직원 추가</button>}
     </div>
     <table className="adm-people"><caption className="adm-sr-only">직원 계정 목록</caption>
       <thead><tr><th scope="col">직원</th><th scope="col" className="adm-dept-col">부서</th><th scope="col" className="adm-title-col">직급·직책</th><th scope="col" className="adm-role-col">역할</th><th scope="col">상태</th><th scope="col"><span className="adm-sr-only">수정</span></th></tr></thead>
@@ -106,12 +107,12 @@ export function AdminEmployees({ workspace, onSaved }: { workspace: WorkspaceSna
           <td><div className="adm-person-cell"><span className="ws-avatar" data-color={person.avatar} aria-hidden="true">{person.name.slice(0,1)}</span>
             <div><strong>{person.name}</strong><small>{department}</small></div></div></td>
           <td className="adm-dept-col">{department}</td><td className="adm-title-col">{[person.rank, person.position].filter(Boolean).join(" · ")}</td>
-          <td className="adm-role-col">{role}</td><td><span className="adm-status" data-active={person.active}>{person.active ? "활성" : "비활성"}</span></td>
-          <td><button type="button" className="adm-icon" aria-label={person.name + " 계정 수정"} onClick={() => setEditor(person.id)}><PencilLine size={16} /></button></td>
+          <td className="adm-role-col"><span className="adm-role" data-role={person.roleId}>{role}</span></td><td><span className="adm-status" data-active={person.active}>{person.active ? "활성" : "비활성"}</span></td>
+          <td><button type="button" className="adm-icon" aria-label={person.name + " 계정 수정"} onClick={() => setEditor(person.id)}><PencilLine size={18} aria-hidden="true" /></button></td>
         </tr>;
       })}</tbody>
     </table>
-    {visible.length === 0 && <div className="adm-empty"><UsersRound size={23} /><p>조건에 맞는 직원이 없습니다.</p>
+    {visible.length === 0 && <div className="adm-empty"><span className="adm-empty-icon" aria-hidden="true"><UsersRound size={20} /></span><p>조건에 맞는 직원이 없습니다.</p>
       {(query || filter) && <button type="button" onClick={() => { setQuery(""); setFilter(""); }}>검색 조건 지우기</button>}
     </div>}
     {(selected || (editor === "new" && employeeScope !== undefined)) &&

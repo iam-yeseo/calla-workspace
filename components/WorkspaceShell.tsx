@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { hasAdminAccess, type WorkspaceSnapshot } from "../lib/workspace";
+import { canPublishNotice } from "../lib/permissions";
 import { createClock } from "../lib/time-format";
 import { ClockContext } from "./ClockContext";
 import { Brand } from "./Brand";
@@ -20,7 +21,7 @@ import { WorkLogWorkspace } from "./WorkLogWorkspace";
 import { OrganizationWorkspace } from "./OrganizationWorkspace";
 import { Unavailable } from "./ActivityWorkspace";
 import { CalendarWorkspace } from "./CalendarWorkspace";
-import { NoticesWorkspace } from "./NoticesWorkspace";
+import { NoticeComposeLink, NoticesWorkspace } from "./NoticesWorkspace";
 import { NotificationCenter } from "./NotificationCenter";
 import { Shortcuts } from "./ExternalShortcuts";
 import "./workspace-shell.css";
@@ -151,19 +152,27 @@ function ModuleLink({ page, title }: { page: PageId; title?: string }) {
   );
 }
 
-function More({ admin, shortcuts, onProfile, onSwitch, onLogout }: AccountActions & { admin: boolean } & Pick<WorkspaceSnapshot, "shortcuts">) {
+// Figma 더보기 B: 내 계정 카드 → 회사 메뉴 → 계정 동작 → 외부 프로그램. 모바일 상단에 계정 버튼이 없으므로
+// 누가 로그인했는지와 계정 전환·로그아웃을 여기서 바로 찾는다.
+function More({ person, department, admin, shortcuts, onProfile, onSwitch, onLogout }: AccountActions & {
+  person: Person; department: string; admin: boolean;
+} & Pick<WorkspaceSnapshot, "shortcuts">) {
   return <section className="ws-more">
     <h1 className="ws-page-title mobile-title-dup">더보기</h1>
-    <div className="ws-module-list">
+    <div className="ws-more-card ws-more-profile">
+      <Avatar person={person} large />
+      <div><strong>{person.name}</strong><small>{[department, person.rank].filter(Boolean).join(" · ")}</small></div>
+    </div>
+    <nav className="ws-more-card ws-module-list" aria-label="회사 메뉴">
       <ModuleLink page="organization" title="조직도" /><ModuleLink page="directory" /><ModuleLink page="notices" />
       {admin && <ModuleLink page="admin" />}
+    </nav>
+    <div className="ws-more-card ws-more-actions">
+      <button type="button" onClick={onProfile}><UserRound />내 프로필</button>
+      <button type="button" onClick={onSwitch}><UsersRound />계정 전환</button>
+      <button type="button" onClick={onLogout}><LogOut />로그아웃</button>
     </div>
-    <div className="ws-more-actions">
-      <button onClick={onProfile}><UserRound />내 프로필</button>
-      <button onClick={onSwitch}><ArrowLeftRight />계정 전환</button>
-      <button onClick={onLogout}><LogOut />로그아웃</button>
-    </div>
-    <Shortcuts shortcuts={shortcuts} />
+    <Shortcuts shortcuts={shortcuts} variant="list" />
   </section>;
 }
 
@@ -248,6 +257,9 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
   }
   // 취소하면 보던 탭·필터·상세로 돌아가도록 지금 주소를 그대로 넘긴다.
   const requestHref = "#tasks/new?" + new URLSearchParams({ back: "#" + rawPage });
+  // 공지 목록에서 게시 권한이 있으면 상단 헤더에 ‘공지 작성’을 둔다(Figma 공지 B).
+  const showNoticeCompose = page === "notices" && !itemId && !params.has("edit")
+    && canPublishNotice(workspace.current, workspace.capabilities.includes("notice.publish"));
   const showRequest = page === "home" || (page === "tasks" && itemId !== "new" && itemId !== "journal");
   function navLink(id: PageId) {
     const { icon: Icon, title: label } = pages[id];
@@ -291,13 +303,14 @@ export function WorkspaceShell({ workspace, onSwitch, onProfile, onLogout, onRes
               {unchecked > 0 && <span className="ws-bell-count" key={unchecked} aria-hidden="true">{unchecked > 99 ? "99+" : unchecked}</span>}
             </a>
             {showRequest && <a className="ws-top-action" href={requestHref}><Plus size={18} aria-hidden="true" />업무 요청</a>}
+            {showNoticeCompose && <NoticeComposeLink className="ws-top-action" />}
             {/* 모바일 상단에는 종만 둔다. 내 프로필·계정 전환·로그아웃은 더보기에서 연다. */}
           </div>
         </header>
         <main id="ws-content" ref={content} aria-label={title} data-page={page ?? "denied"}
           className={page === "messenger" ? "ws-content ws-content-messenger" : "ws-content"} tabIndex={-1}>
           {page === "home" ? <Dashboard workspace={workspace} params={params} />
-            : page === "more" ? <More admin={admin} shortcuts={workspace.shortcuts} {...actions} />
+            : page === "more" ? <More person={person} department={department} admin={admin} shortcuts={workspace.shortcuts} {...actions} />
             : page === "admin" ? <AdminWorkspace workspace={workspace} onReset={onReset} />
             : page === "directory" || page === "organization"
               ? <OrganizationWorkspace workspace={workspace} page={page} employeeId={itemId ?? undefined}

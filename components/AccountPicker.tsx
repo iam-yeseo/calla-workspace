@@ -1,13 +1,11 @@
 "use client";
 
 import { useId, useRef, useState, type FormEvent } from "react";
-import Image from "next/image";
 import {
-  ArrowRight, CalendarDays, ChevronDown, HardDrive, LoaderCircle,
+  ArrowRight, CalendarDays, ChevronDown, Info, LoaderCircle,
   Search, UsersRound, X,
 } from "lucide-react";
 import type { WorkspaceSnapshot } from "../lib/workspace";
-import { studioCoverUrl } from "../lib/public-assets";
 import { Brand } from "./Brand";
 import "./account-picker.css";
 
@@ -159,20 +157,15 @@ export function AccountPicker({ workspace, onSelect, mode = "login" }: AccountPi
           </span>
         </div>
       </header>
+      {/* Figma 로그인 B: 소개와 계정 선택 카드를 가운데 한 줄로 두고, 저장 범위 안내를 카드 바로 아래에 둔다. */}
       <main className="ak-main">
         <section className="ak-intro" aria-labelledby="login-welcome">
-          <h1 id="login-welcome" tabIndex={-1}>반가워요,<br /><span lang="en">Work OS</span>입니다.</h1>
-          <p>직원 계정을 선택하고 우리 회사의 워크스페이스에 입장하세요.</p>
-          <div className="ak-hero-art">
-            <Image src={studioCoverUrl} alt="푸른 오디오 믹서의 페이더와 조절 다이얼"
-              fill sizes="(max-width: 800px) 92vw, 550px" unoptimized priority />
-          </div>
+          <h1 id="login-welcome" tabIndex={-1}>반가워요, <span lang="en">Work OS</span>입니다.</h1>
+          <p>직원 계정을 선택하고 <br className="ak-break" />우리 회사의 워크스페이스에 입장하세요.</p>
         </section>
         {form}
+        <p className="ak-storage-note"><Info size={16} aria-hidden="true" /><span>데모 데이터는 이 브라우저에만 저장됩니다.</span></p>
       </main>
-      <footer className="ak-footer">
-        <div><HardDrive size={15} aria-hidden="true" /><span>데모 데이터는 이 브라우저에만 저장됩니다.</span></div>
-      </footer>
     </div>
   );
 }

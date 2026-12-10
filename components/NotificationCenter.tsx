@@ -7,9 +7,16 @@ import { Unavailable } from "./ActivityWorkspace";
 import { useClock } from "./ClockContext";
 import "./notification-center.css";
 
-const day = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "short",
-});
+const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+const dayLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "short" });
+const yearDayLabel = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric", weekday: "short" });
+
+// ‘오늘 · 12월 8일 (화)’, ‘12월 6일 (일)’. 올해가 아니면 연도를 붙인다.
+function groupLabel(value: Date, now: Date) {
+  const key = dayKey.format(value);
+  if (key === dayKey.format(now)) return "오늘 · " + dayLabel.format(value);
+  return key.slice(0, 4) === dayKey.format(now).slice(0, 4) ? dayLabel.format(value) : yearDayLabel.format(value);
+}
 
 function OpenNotification({ actorId, id }: { actorId: string; id: string }) {
   const [error, setError] = useState("");
@@ -65,15 +72,19 @@ export function NotificationCenter({ workspace, itemId }: { workspace: Workspace
     return <OpenNotification key={itemId} actorId={workspace.current.id} id={itemId} />;
   }
   const days = new Map<string, typeof notifications>();
+  const now = new Date();
   for (const item of notifications) {
-    const date = day.format(new Date(item.createdAt));
+    const date = groupLabel(new Date(item.createdAt), now);
     const entries = days.get(date);
     if (entries) entries.push(item);
     else days.set(date, [item]);
   }
+  // Figma 알림 B: 화면 제목은 상단 헤더가 보여 주므로 본문 제목은 화면 판독기용으로 두고,
+  // 미확인 수 아래에 날짜 띠로 나눈 한 장의 목록을 둔다.
   return <section className="nc-page" ref={list}>
-    <header><h1 className="mobile-title-dup">알림 센터</h1><p>미확인 <strong>{uncheckedNotificationCount}</strong>개</p></header>
-    {Array.from(days, ([date, entries]) => <section className="nc-group" key={date}>
+    <h1 className="sr-only">알림 센터</h1>
+    <p className="nc-count">미확인 <strong>{uncheckedNotificationCount}개</strong></p>
+    {days.size ? <div className="nc-list">{Array.from(days, ([date, entries]) => <section className="nc-group" key={date} aria-label={date}>
       <h2>{date}</h2>
       <ul>{entries.map(item => {
         const isTask = item.kind === "task";
@@ -85,20 +96,20 @@ export function NotificationCenter({ workspace, itemId }: { workspace: Workspace
               window.history.replaceState({...history.state, workOsNotification:{actorId, id:item.id, scroll:window.scrollY}}, "");
               window.location.hash = "#notifications/" + encodeURIComponent(item.id);
             }}>
-            <span className="nc-icon" data-task={isTask}><Icon size={19} aria-hidden="true" /></span>
+            <span className="nc-icon" data-task={isTask}><Icon size={20} aria-hidden="true" /></span>
             <span className="nc-copy">
               <span className="nc-meta">{isTask ? "업무 요청" : "메시지"}{owner && owner.name !== item.title && <> · {owner.name}</>}</span>
               <strong>{item.title}</strong>
               {item.body && <span className="nc-preview">{item.body}</span>}
             </span>
             <span className="nc-side"><time dateTime={item.createdAt}>{clock.time(item.createdAt)}</time>
-              <span className="nc-state">{item.checkedAt ? <><Check size={12} />확인함</> : "미확인"}</span></span>
-            <ChevronRight size={16} className="nc-arrow" aria-hidden="true" />
+              <span className="nc-state">{item.checkedAt ? <><Check size={13} aria-hidden="true" />확인함</> : <><span className="nc-dot" aria-hidden="true" />미확인</>}</span></span>
+            <ChevronRight size={18} className="nc-arrow" aria-hidden="true" />
           </button>
         </li>;
       })}</ul>
-    </section>)}
-    {!days.size && <div className="nc-empty"><Bell size={28} aria-hidden="true" /><h2>받은 알림이 없습니다</h2>
+    </section>)}</div>
+    : <div className="nc-list nc-empty"><span className="nc-empty-icon" aria-hidden="true"><Bell size={20} /></span><h2>받은 알림이 없습니다</h2>
       <p>새 메시지와 나에게 배정된 업무가 여기에 표시됩니다.</p></div>}
   </section>;
 }

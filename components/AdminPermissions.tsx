@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { ChevronDown } from "lucide-react";
 import { GLOBAL_ONLY, PERMISSIONS, saveRoleGrants, type PermissionKey, type RoleGrant, type WorkspaceSnapshot } from "../lib/workspace";
 
 type PermissionDraft = Partial<Record<PermissionKey, (string | null)[]>>;
@@ -61,9 +62,9 @@ function RoleForm({ workspace, roleId, onSaved }: { workspace: WorkspaceSnapshot
           <label className="adm-grant-name"><input type="checkbox" checked={enabled} aria-label={name + " 허용"} onChange={event => setScope(id, event.target.checked ? [null] : undefined)} /><strong>{name}</strong></label>
           {enabled && (!GLOBAL_ONLY.has(id)
             ? <div className="adm-scope-control">
-              <select aria-label={name + " 적용 범위"} value={limited ? "departments" : "all"} onChange={event => {
+              <span className="adm-select"><select aria-label={name + " 적용 범위"} value={limited ? "departments" : "all"} onChange={event => {
                 setScope(id, event.target.value === "all" ? [null] : []);
-              }}><option value="all">전체 부서</option><option value="departments">부서 선택</option></select>
+              }}><option value="all">전체 부서</option><option value="departments">부서 선택</option></select><ChevronDown size={18} aria-hidden="true" /></span>
               {limited && <div className="adm-dept-choices">
                 {workspace.departments.map(dept => <label key={dept.id}>
                   <input type="checkbox" checked={scope.includes(dept.id)} aria-label={name + " · " + dept.name}
@@ -88,9 +89,9 @@ export function AdminPermissions({ workspace, onSaved }: { workspace: WorkspaceS
   const [roleId, setRoleId] = useState(workspace.roles[0]?.id ?? "");
   return <section className="adm-section">
     <div className="adm-section-heading"><h2>접근 권한</h2></div>
-    <label className="adm-role-picker">설정할 역할<select value={roleId} onChange={event => setRoleId(event.target.value)}>
+    <label className="adm-role-picker">설정할 역할<span className="adm-select"><select value={roleId} onChange={event => setRoleId(event.target.value)}>
       {workspace.roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
-    </select></label>
+    </select><ChevronDown size={18} aria-hidden="true" /></span></label>
     <p className="adm-role-help">부서를 선택하면 해당 부서에 소속된 직원에게만 역할 권한이 적용됩니다. 개인 대화와 업무의 열람 범위는 참여·배정 관계를 따릅니다.</p>
     {roleId && <RoleForm key={roleId} workspace={workspace} roleId={roleId} onSaved={onSaved} />}
   </section>;

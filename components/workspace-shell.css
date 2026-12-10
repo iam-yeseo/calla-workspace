@@ -58,11 +58,11 @@
   border: 1px solid var(--ws-line); border-radius: var(--radius-large); box-shadow: var(--elevation-2);
 }
 .ws-account-side .ws-account-menu { bottom: calc(100% + 4px); left: 0; right: 0; }
-.ws-account-menu button, .ws-more-actions button {
+.ws-account-menu button {
   display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--radius-small); width: 100%; text-align: left;
 }
-.ws-account-menu button:hover, .ws-more-actions button:hover { background: var(--ws-panel); }
-.ws-account-menu svg, .ws-more-actions svg { width: 18px; height: 18px; color: var(--color-icon-gray-light); }
+.ws-account-menu button:hover { background: var(--ws-panel); }
+.ws-account-menu svg { width: 18px; height: 18px; color: var(--color-icon-gray-light); }
 .ws-avatar {
   display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px;
   border-radius: 50%; background: var(--av-bg, var(--avatar-indigo-bg)); color: var(--av-fg, var(--avatar-indigo-fg)); font-weight: 700; font-size: 13px;
@@ -150,8 +150,30 @@
 .ws-shell .ws-back-home { margin-top: 20px; display: inline-flex; gap: 6px; align-items: center; min-height: 40px; color: var(--ws-active); font-weight: 600; }
 .ws-denied { padding-block: 32px; }
 .ws-denied h1 { margin: 18px 0 10px; }
-.ws-more-actions { border-bottom: 1px solid var(--ws-line); padding: 12px 0; }
-.ws-more .ws-shortcuts { padding: 22px 0; }
+/* Figma 더보기 B: 흰 카드 여러 장을 12px 간격으로 쌓는다. */
+.ws-more { display: grid; gap: 12px; }
+.ws-more-card { overflow: hidden; border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff; }
+.ws-more-profile { display: flex; align-items: center; gap: 12px; padding: 16px; }
+.ws-more-profile > div { display: grid; gap: 2px; min-width: 0; }
+.ws-more-profile strong { font-size: var(--font-size-heading-xsmall); font-weight: 700; line-height: 1.5; }
+.ws-more-profile small { color: var(--color-text-subtle); font-size: var(--font-size-body-small); line-height: 1.5; }
+.ws-more .ws-module-list { border-top: 0; }
+.ws-more .ws-module-row { min-height: 60px; padding: 12px 16px; gap: 12px; border-bottom: 1px solid var(--color-border-gray-light); }
+.ws-more .ws-module-row:last-child, .ws-shell .ws-more-actions > :last-child { border-bottom: 0; }
+.ws-more .ws-module-icon { width: 36px; height: 36px; border-radius: var(--radius-large); color: var(--color-text-basic); background: var(--color-surface-primary-subtler); }
+.ws-more .ws-row-label strong { font-size: var(--font-size-body-small); font-weight: 700; }
+.ws-more-actions { padding: 0; }
+.ws-shell .ws-more-actions :is(button, a) {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 16px;
+  border-bottom: 1px solid var(--color-border-gray-light); border-radius: 0; color: var(--color-text-basic);
+  font-size: var(--font-size-body-small); text-align: left;
+}
+@media (hover: hover) { .ws-more-actions :is(button, a):hover, .ws-more .ws-module-row:hover { background: var(--color-surface-gray-subtler); } }
+.ws-more-actions svg { flex: none; width: 20px; height: 20px; color: var(--color-icon-gray); }
+.ws-more-action-label { flex: 1; min-width: 0; }
+.ws-more-label { margin: 4px 0 -4px; color: var(--color-text-subtle); font-size: var(--font-size-body-small); font-weight: 500; }
+.ws-more-shortcuts { display: grid; gap: 12px; }
+.ws-more-shortcuts .ws-shortcut-status:empty { display: none; }
 .ws-mobile-nav { display: none; }
 
 @media (max-width: 1100px) and (min-width: 768px) {
@@ -171,7 +193,7 @@
   .ws-header-actions { gap: 0; }
   .ws-shell .ws-top-action { display: none; }
   .ws-bell { min-width: 44px; min-height: 44px; }
-  .ws-account-menu button, .ws-more-actions button, .ws-more .ws-shortcuts :is(button,a), .ws-shell .ws-edit, .ws-shell .ws-back-home { min-height: 44px; }
+  .ws-account-menu button, .ws-shell .ws-edit, .ws-shell .ws-back-home { min-height: 44px; }
   .ws-module-row { min-height: 66px; padding: 10px 3px; gap: 10px; }
   .ws-mobile-nav {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; z-index: 3;
@@ -184,27 +206,38 @@
   .ws-tab-icon .ws-count { position: absolute; top: -6px; left: 14px; box-shadow: 0 0 0 2px #fff; }
   .ws-page-title { margin-bottom: 20px; }
   /* 같은 제목을 숨긴 뒤 비게 된 제목 줄의 여백을 없앤다. */
-  .nt-heading:has(> .mobile-title-dup) { margin-bottom: 0; }
-  .org-workspace > .mobile-title-dup + .org-menu { margin-top: 0; }
   /* 대화·스레드·상세·작성 화면: 하단 탭과 공통 헤더를 숨기고 화면 안의 뒤로 가기를 쓴다. */
   .ws-shell[data-depth="detail"] .ws-mobile-nav, .ws-shell[data-depth="detail"] .ws-header { display: none; }
   .ws-shell[data-depth="detail"] .ws-main { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+/* 모바일 상세·작성 화면의 뒤로 가기 줄(공지·직원 프로필) */
+.ws-mobile-bar { display: none; }
+@media (max-width: 767px) {
+  .ws-mobile-bar {
+    display: flex; align-items: center; gap: 4px; position: sticky; top: 0; z-index: 2; min-height: 56px;
+    padding: 0 16px 0 4px; border-bottom: 1px solid var(--color-border-gray-light); background: #fff;
+  }
+  .ws-mobile-bar a { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: var(--radius-medium); color: var(--color-text-basic); }
+  .ws-mobile-bar p { display: grid; min-width: 0; margin: 0; line-height: 1.4; }
+  .ws-mobile-bar strong { font-size: var(--font-size-body-small); font-weight: 700; }
+  .ws-mobile-bar span { color: var(--color-text-subtle); font-size: var(--font-size-body-xsmall); }
 }
 
 .ws-content.ws-content-messenger { max-width: none; padding: 0; }
 .ws-content-messenger > .ws-denied { margin: 0 clamp(16px, 4vw, 56px); }
 
 /* 화면별 시안을 따로 옮기지 않은 화면도 같은 흰 카드 위에 올려 회색 바탕과 구분한다. */
-.ws-content > :is(.org-workspace, .nt-workspace, .nc-page, .adm-workspace, .wl-workspace, .ws-more, .ws-denied) {
+.ws-content > :is(.wl-workspace, .ws-denied) {
   padding: 24px; border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff;
 }
-.ws-content > :is(.org-workspace, .nt-workspace, .nc-page, .adm-workspace, .wl-workspace, .ws-more) h1 {
+.ws-content > .wl-workspace h1 {
   font-size: var(--font-size-heading-medium); font-weight: 700; line-height: 1.5; letter-spacing: 0;
 }
 @media (max-width: 767px) {
-  .ws-content > :is(.org-workspace, .nt-workspace, .nc-page, .adm-workspace, .wl-workspace, .ws-more, .ws-denied) {
+  .ws-content > :is(.wl-workspace, .ws-denied) {
     min-height: calc(100dvh - 120px - env(safe-area-inset-bottom)); margin: -16px -16px -24px; padding: 16px 16px 24px; border: 0; border-radius: 0;
   }
-  .ws-shell[data-depth="detail"] .ws-content > :is(.org-workspace, .nt-workspace, .wl-workspace, .ws-denied) { min-height: 100dvh; }
-  .ws-content > :is(.org-workspace, .nt-workspace, .nc-page, .adm-workspace, .wl-workspace, .ws-more) h1 { font-size: var(--font-size-heading-small); }
+  .ws-shell[data-depth="detail"] .ws-content > :is(.wl-workspace, .ws-denied) { min-height: 100dvh; }
+  .ws-content > .wl-workspace h1 { font-size: var(--font-size-heading-small); }
 }

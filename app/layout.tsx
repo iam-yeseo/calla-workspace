@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import type { CSSProperties, ReactNode } from "react";
-import { basePath, studioCoverUrl } from "../lib/public-assets";
+import type { ReactNode } from "react";
+import { basePath } from "../lib/public-assets";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -19,8 +19,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="ko" className={pretendard.variable}
-      style={{ "--studio-cover-image": `url("${studioCoverUrl}")` } as CSSProperties}>
+    <html lang="ko" className={pretendard.variable}>
       <body className={pretendard.className}>{children}</body>
     </html>
   );

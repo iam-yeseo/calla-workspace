@@ -230,7 +230,6 @@ button:disabled{cursor:default}
 /* 로그인 화면은 가끔 보므로 조금 더 여유 있게 들어온다. */
 .ak-intro,.ak-main>*{animation:row-in 420ms var(--ease-out) backwards}
 .ak-main>:nth-child(2){animation-delay:70ms}
-.ak-hero-art{animation:fade-in 600ms ease backwards}
 
 /* 마우스를 올리면 다음 동작을 가리키는 화살표와 아이콘이 조금 움직인다. 터치 기기에서는 쓰지 않는다. */
 :where(.db-task-arrow,.tk-row-arrow,.ws-row-arrow,.nc-arrow,.nt-chevron,.wl-chevron,.db-card-head>a svg){transition:translate 160ms var(--ease-out)}

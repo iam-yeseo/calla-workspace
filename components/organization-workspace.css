@@ -1,142 +1,157 @@
-.org-workspace {
-  color: var(--text);
-  --org-tint: color-mix(in srgb, var(--primary) 8%, white);
-  --org-line: var(--border);
-}
-
-.org-workspace h1 {
-  margin: 0;
-  font-size: clamp(26px, 3vw, 34px);
-  font-weight: 730;
-  letter-spacing: -.055em;
-  line-height: 1.25;
-}
-
-.org-menu {
-  margin: 20px 0 28px;
-  display: flex;
-  gap: 24px;
-  border-bottom: 1px solid var(--org-line);
-}
-
-.org-menu a {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  min-height: 44px;
-  margin-bottom: -1px;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 570;
-  border-bottom: 2px solid transparent;
-}
-
-.org-menu a[aria-current="page"] { color: var(--primary); border-color: var(--primary); font-weight: 700; }
-.org-menu a:hover, .org-back:hover { color: var(--primary); }
-.org-company { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 18px 20px; background: var(--surface); border-radius: 10px; }
-.org-company-icon { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid var(--org-line); border-radius: 10px; color: var(--primary); background: var(--background); }
-.org-workspace .org-company h2 { margin: 0 0 3px; font-size: 17px; }
-.org-company p { color: var(--muted); font-size: 13px; }
-.org-company p span { padding: 0 2px; }
-.org-unassigned { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 13px; }
-.org-unassigned-label { display: inline-flex; gap: 3px; align-items: center; color: var(--muted); font-size: 12px; min-height: 44px; }
-.org-unassigned-label:hover { text-decoration: underline; }
-.org-branches { position: relative; list-style: none; padding: 0 0 0 40px; margin: 0; }
-.org-branch { position: relative; display: grid; grid-template-columns: minmax(145px, 24%) minmax(0, 1fr); align-items: center; gap: 10px 18px; padding: 16px 0; border-bottom: 1px solid var(--org-line); }
-.org-branch::before, .org-branch::after { position: absolute; content: ""; left: -20px; border-color: var(--org-line); }
-.org-branch::before { top: -1px; bottom: -1px; border-left: 1px solid var(--org-line); }
-.org-branch::after { top: 50%; width: 15px; border-top: 1px solid var(--org-line); }
-.org-branch:last-child::before { bottom: 50%; }
-.org-department { display: flex; gap: 11px; align-items: center; min-height: 48px; padding: 4px 6px; border-radius: 7px; }
-.org-department:hover, .org-person-link:hover { background: var(--surface); }
-.org-department > svg { color: var(--muted); margin-left: auto; }
-.org-department strong, .org-person-text strong { display: block; font-weight: 670; overflow-wrap: anywhere; }
-.org-department small, .org-person-text small { display: block; color: var(--muted); font-size: 12px; font-weight: 450; }
-.org-department-icon { display: grid; place-items: center; flex: none; width: 33px; height: 33px; border-radius: 9px; background: var(--org-tint); color: var(--primary); }
-.org-members { display: flex; flex-wrap: wrap; gap: 3px 10px; }
-.org-person-link { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px; min-height: 44px; border-radius: 8px; }
-.org-person-text { min-width: 0; line-height: 1.42; }
+/* Figma 조직 B · PC 1440(조직도 카드, 직원 목록 표 카드, 720px 프로필 열) / Mobile 390 */
+.org-workspace { min-width: 0; color: var(--color-text-basic); }
+.org-workspace :where(h1, h2, p, dl, dd, ul) { margin: 0; }
+.org-card { border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff; }
+.org-tile { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-large); background: var(--color-surface-primary-subtler); color: var(--color-text-primary); }
 .org-avatar {
-  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%;
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%;
   color: var(--av-fg, var(--avatar-indigo-fg)); background: var(--av-bg, var(--avatar-indigo-bg));
-  font-size: 12px; font-weight: 690; letter-spacing: -.04em;
+  font-size: 13px; font-weight: 700;
 }
-.org-empty-dept, .org-result-count, .org-action-note { color: var(--muted); font-size: 13px; }
-.org-empty-dept { padding: 8px; }
+.org-person-text, .org-department-text, .org-company-text { display: grid; min-width: 0; line-height: 1.5; }
+.org-person-text strong, .org-department-text strong { overflow-wrap: anywhere; font-weight: 700; }
+.org-person-text strong { font-size: var(--font-size-body-small); }
+.org-person-text small { color: var(--color-text-subtle); font-size: var(--font-size-body-xsmall); }
+.org-status {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--radius-small); white-space: nowrap;
+  background: var(--color-surface-gray-subtler); color: var(--color-text-subtle); font-size: var(--font-size-body-xsmall); font-weight: 500; line-height: 1.5;
+}
+.org-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.org-status[data-active="true"] { background: var(--color-surface-success-subtler); color: var(--color-text-success); }
+@media (hover: hover) {
+  .org-department:hover, .org-person-link:hover, .org-directory tbody tr:hover { background: var(--color-surface-gray-subtler); }
+  .org-workspace :is(.org-back, .org-unassigned-label):hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+.org-workspace :is(a, button, select, input):focus-visible { outline: 2px solid var(--color-border-primary); outline-offset: -2px; }
 
-.org-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
-.org-search, .org-select { position: relative; display: flex; align-items: center; border: 1px solid var(--org-line); border-radius: var(--radius); background: var(--background); }
-.org-search { width: min(340px, 100%); padding: 0 10px; gap: 8px; color: var(--muted); }
-.org-search:focus-within, .org-select:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
-.org-search input, .org-select select { min-width: 0; min-height: 44px; border: 0; outline: none; background: transparent; color: var(--text); }
+/* 조직도 */
+.org-chart { display: grid; gap: 16px; }
+.org-company { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; min-height: 84px; padding: 16px; }
+.org-workspace .org-company h2 { font-size: var(--font-size-body-medium); font-weight: 700; line-height: 1.5; }
+.org-company p { color: var(--color-text-basic); font-size: var(--font-size-body-small); }
+.org-unassigned { display: flex; align-items: center; gap: 4px 12px; margin-left: auto; }
+.org-unassigned-label { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-text-subtle); font-size: var(--font-size-body-small); }
+.org-branches { overflow: hidden; padding: 0; list-style: none; border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff; }
+.org-branch { display: grid; grid-template-columns: 228px minmax(0, 1fr); align-items: center; gap: 8px 16px; min-height: 82px; padding: 12px 16px; }
+.org-branch + .org-branch { border-top: 1px solid var(--color-border-gray-light); }
+.org-department { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 8px 4px 0; border-radius: var(--radius-large); }
+.org-department-text { flex: 1; }
+.org-department-text strong { font-size: var(--font-size-body-medium); }
+.org-department-text small { color: var(--color-text-basic); font-size: var(--font-size-body-small); }
+.org-department > svg { flex: none; color: var(--color-icon-gray); }
+.org-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 4px 16px; }
+.org-unassigned .org-members { display: flex; flex-wrap: wrap; }
+.org-person-link { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; padding: 4px 8px; border-radius: var(--radius-large); }
+.org-empty-dept { padding: 8px; color: var(--color-text-subtle); font-size: var(--font-size-body-small); }
+.org-chart > .org-empty-dept { padding: 24px 16px; text-align: center; }
+
+/* 직원 목록 */
+.org-directory-card { overflow: hidden; }
+.org-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; }
+.org-search, .org-select { position: relative; display: flex; align-items: center; min-height: 40px; border: 1px solid var(--color-border-gray-dark); border-radius: var(--radius-medium); background: #fff; }
+.org-search { width: min(320px, 100%); gap: 8px; padding: 0 4px 0 12px; color: var(--color-icon-gray); }
+.org-select { width: 160px; }
+.org-search:focus-within, .org-select:focus-within { outline: 2px solid var(--color-border-primary); outline-offset: -1px; }
+.org-workspace .org-search input, .org-workspace .org-select select { min-width: 0; min-height: 38px; border: 0; outline: none; background: transparent; color: var(--color-text-basic); font: inherit; font-size: var(--font-size-body-small); }
 .org-search input { flex: 1; width: 100%; }
+.org-search input::placeholder { color: var(--color-text-subtle); }
 .org-search input::-webkit-search-cancel-button { appearance: none; }
-.org-search button { display: grid; place-items: center; min-width: 44px; min-height: 44px; margin-right: -8px; }
-.org-select select { width: 100%; padding: 0 34px 0 12px; appearance: none; }
-.org-select > svg { position: absolute; right: 11px; color: var(--muted); pointer-events: none; }
-.org-result-count { margin-bottom: 8px; }
-.org-result-count strong { color: var(--text); }
-.org-directory { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
-.org-directory th, .org-directory td { padding: 8px 12px; border-bottom: 1px solid var(--org-line); }
-.org-directory thead th { color: var(--muted); background: var(--surface); font-size: 12px; font-weight: 600; line-height: 1.4; }
-.org-directory tbody tr:hover { background: var(--surface); }
-.org-directory tbody th > a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
-.org-directory tbody th > a:hover strong { color: var(--primary); text-decoration: underline; }
+.org-search button { display: grid; place-items: center; min-width: 36px; min-height: 36px; border-radius: var(--radius-small); color: var(--color-icon-gray); }
+.org-select select { width: 100%; padding: 0 36px 0 12px; appearance: none; }
+.org-select > svg { position: absolute; right: 10px; color: var(--color-icon-gray); pointer-events: none; }
+.org-filters .org-result-count { margin-left: auto; color: var(--color-text-basic); font-size: var(--font-size-body-small); }
+.org-directory { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--font-size-body-small); line-height: 1.5; }
+.org-directory th, .org-directory td { padding: 4px 16px; border-top: 1px solid var(--color-border-gray-light); font-weight: 400; }
+.org-directory thead th { height: 40px; background: var(--color-surface-gray-subtler); color: var(--color-text-subtle); font-size: var(--font-size-body-xsmall); font-weight: 500; }
+.org-directory thead th:first-child { width: 42%; }
+.org-directory tbody th > a { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }
+.org-directory tbody .org-avatar { width: 24px; height: 24px; font-size: 12px; }
 .org-directory tbody small { display: none; }
-.org-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
-.org-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-wait); }
-.org-status[data-active="true"] i { background: var(--status-complete); }
-.org-empty { text-align: center; display: grid; justify-items: center; gap: 12px; padding: 44px 12px; border-block: 1px solid var(--org-line); color: var(--muted); }
-.org-workspace .org-empty h2, .org-empty h1 { margin: 0; color: var(--text); font-size: 16px; }
-.org-workspace .org-empty button, .org-empty a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--org-line); border-radius: var(--radius); color: var(--primary); }
+.org-empty { display: grid; justify-items: center; gap: 12px; padding: 48px 16px; border-top: 1px solid var(--color-border-gray-light); text-align: center; color: var(--color-text-subtle); }
+.org-empty.org-card { border: 1px solid var(--color-border-gray-light); }
+.org-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-surface-gray-subtler); color: var(--color-text-basic); }
+.org-workspace .org-empty :is(h1, h2) { color: var(--color-text-basic); font-size: var(--font-size-body-small); font-weight: 700; line-height: 1.5; letter-spacing: 0; }
+.org-workspace .org-empty :is(button, a) { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid var(--color-border-gray-dark); border-radius: var(--radius-medium); color: var(--color-text-basic); font-size: var(--font-size-body-small); }
 
-.org-profile { max-width: 704px; }
-.org-back { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin: -6px 0 16px; color: var(--muted); }
-.org-profile-head { display: flex; align-items: center; gap: 18px; padding: 24px; border: 1px solid var(--org-line); border-radius: 10px; background: var(--surface); }
-.org-profile-head .org-avatar { width: 68px; height: 68px; font-size: 22px; }
-.org-profile-head p { color: var(--muted); font-size: 13px; }
-.org-profile-head h1 { margin: 2px 0 4px; font-size: 28px; }
-.org-workspace.org-profile h2 { margin: 28px 0 10px; font-size: 17px; }
-.org-facts { border-top: 1px solid var(--org-line); }
-.org-facts > div { display: grid; grid-template-columns: minmax(86px, 30%) 1fr; padding: 12px 4px; border-bottom: 1px solid var(--org-line); }
-.org-facts dt { color: var(--muted); }
-.org-facts dd { font-weight: 550; }
-.org-profile-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 22px; }
-.org-profile-actions a, .org-profile-actions button:disabled { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 15px; border: 1px solid var(--org-line); border-radius: var(--radius); font-weight: 600; }
-.org-profile-actions a:first-child { background: var(--primary); border-color: var(--primary); color: white; }
-.org-profile-actions a:hover { background: var(--surface); }
-.org-profile-actions a:first-child:hover { background: var(--primary-hover); }
-.org-profile-actions button:disabled { color: var(--muted); background: var(--surface); cursor: default; }
-.org-action-note { margin-top: 8px; }
+/* 직원 프로필 */
+.org-profile { max-width: 720px; margin-inline: auto; }
+.org-back { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-bottom: 12px; color: var(--color-text-primary); font-size: var(--font-size-body-small); font-weight: 500; }
+.org-profile-card { padding: 24px; }
+.org-profile-head { display: flex; align-items: center; gap: 16px; padding: 20px; border-radius: var(--radius-large); background: var(--color-surface-gray-subtler); }
+.org-profile-head .org-avatar { width: 40px; height: 40px; font-size: 15px; }
+.org-profile-head p { color: var(--color-text-basic); font-size: var(--font-size-body-small); line-height: 1.5; }
+.org-workspace .org-profile-head h1 { margin: 2px 0; font-size: var(--font-size-heading-medium); font-weight: 700; line-height: 1.5; letter-spacing: 0; overflow-wrap: anywhere; }
+.org-workspace.org-profile h2 { margin: 24px 0 8px; font-size: var(--font-size-body-small); font-weight: 700; line-height: 1.5; }
+.org-facts { border-top: 1px solid var(--color-border-gray-dark); }
+.org-facts > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--color-border-gray-light); }
+.org-facts dt { color: var(--color-text-subtle); font-size: var(--font-size-body-small); }
+.org-facts dd { font-size: var(--font-size-body-medium); overflow-wrap: anywhere; }
+.org-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.org-profile-actions :is(a, button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 16px;
+  border: 1px solid var(--color-border-primary); border-radius: var(--radius-medium); background: var(--color-surface-primary-subtler);
+  color: var(--color-text-primary); font-size: var(--font-size-body-medium); font-weight: 500;
+}
+.org-profile-actions :is(a, button):first-child { border-color: var(--color-button-primary-fill); background: var(--color-button-primary-fill); color: #fff; }
+.org-profile-actions button:disabled { border-color: var(--color-border-gray-light); background: var(--color-surface-gray-subtler); color: var(--color-text-disabled); cursor: default; }
+@media (hover: hover) {
+  .org-profile-actions a:hover { background: var(--color-surface-gray-subtler); }
+  .org-profile-actions a:first-child:hover { background: var(--color-button-primary-fill-hover); }
+}
+.org-action-note { margin-top: 8px; color: var(--color-text-subtle); font-size: var(--font-size-body-xsmall); }
 
-@media (max-width: 900px) {
-  .org-branch { grid-template-columns: minmax(138px, 26%) minmax(0, 1fr); }
-  .org-members { gap: 2px; }
+@media (max-width: 1023px) {
+  .org-branch { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 680px) {
-  .org-menu { gap: 18px; margin: 12px 0 20px; }
-  .org-menu a { min-width: 44px; justify-content: center; gap: 5px; font-size: 13px; }
-  .org-company { padding: 14px; gap: 10px; }
-  .org-unassigned { width: 100%; margin-left: 0; padding-top: 6px; border-top: 1px solid var(--org-line); justify-content: space-between; }
-  .org-branches { padding-left: 17px; }
-  .org-branch { grid-template-columns: 1fr; padding: 8px 0 12px; gap: 1px; }
-  .org-branch::before, .org-branch::after { left: -11px; }
-  .org-branch::after { width: 10px; top: 31px; }
-  .org-branch:last-child::before { bottom: calc(100% - 31px); }
-  .org-branch .org-members { padding-left: 4px; }
-  .org-person-link { padding: 5px; }
-  .org-filters { margin-bottom: 16px; }
-  .org-search { width: 100%; }
-  .org-select { flex: 1; }
-  .org-directory thead th:nth-child(n+2):nth-child(-n+4), .org-directory tbody td:nth-child(n+2):nth-child(-n+4) { display: none; }
+@media (max-width: 767px) {
+  /* 조직도: 부서마다 카드 한 장, 직원은 두 칸 */
+  .org-chart { gap: 12px; }
+  .org-company { padding: 16px; }
+  .org-unassigned { width: 100%; margin-left: 0; padding-top: 8px; border-top: 1px solid var(--color-border-gray-light); }
+  .org-unassigned-label { flex: 1; }
+  .org-unassigned .org-members { flex: 1; }
+  .org-branches { display: grid; gap: 12px; overflow: visible; border: 0; background: transparent; }
+  .org-branch { gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff; }
+  .org-branch + .org-branch { border-top: 1px solid var(--color-border-gray-light); }
+  .org-department { min-height: 72px; padding: 12px 16px; border-radius: 0; border-bottom: 1px solid var(--color-border-gray-light); }
+  .org-members { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; padding: 8px; }
+  .org-person-link { min-height: 52px; }
+
+  /* 직원 목록: 검색·필터는 카드 밖, 결과만 카드 */
+  .org-directory-card { overflow: visible; border: 0; border-radius: 0; background: transparent; }
+  .org-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 0 12px; }
+  .org-search { grid-column: 1 / -1; width: 100%; min-height: 48px; }
+  .org-workspace .org-search input { min-height: 46px; }
+  .org-select { width: auto; min-height: 44px; }
+  .org-workspace .org-select select { min-height: 42px; }
+  .org-filters .org-result-count { grid-column: 1 / -1; margin: 4px 0 0; color: var(--color-text-subtle); }
+  .org-directory, .org-directory tbody { display: block; }
+  .org-directory { overflow: hidden; border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff; }
+  .org-directory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .org-directory tbody tr { display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0; }
+  .org-directory tbody tr + tr { border-top: 1px solid var(--color-border-gray-light); }
+  .org-directory tbody :is(th, td) { padding: 0; border: 0; }
+  .org-directory tbody th { flex: 1; min-width: 0; }
+  .org-directory tbody th > a { display: flex; min-height: 64px; padding: 8px 16px; }
+  .org-directory tbody .org-avatar { width: 32px; height: 32px; font-size: 13px; }
   .org-directory tbody small { display: block; }
-  .org-directory th, .org-directory td { padding: 6px 8px; }
-  .org-directory :is(th,td):last-child { text-align: right; }
-  .org-profile-head { padding: 18px; }
+  .org-directory tbody td:nth-child(n+2):nth-child(-n+4) { display: none; }
+  .org-empty { border: 1px solid var(--color-border-gray-light); border-radius: var(--radius-xlarge); background: #fff; }
+
+  /* 직원 프로필: 흰 화면 한 장, 버튼은 세로로 */
+  .org-profile { max-width: none; min-height: 100dvh; margin: -16px -16px -24px; padding: 0 16px 32px; background: #fff; }
+  .org-profile .ws-mobile-bar { margin: 0 -16px 20px; }
+  .org-back { display: none; }
+  .org-profile-card { padding: 0; border: 0; border-radius: 0; }
+  .org-profile .org-empty.org-card { border: 0; }
+  .org-workspace .org-profile-head h1 { font-size: var(--font-size-heading-small); }
+  .org-facts > div { grid-template-columns: 140px minmax(0, 1fr); }
+  .org-profile-actions { display: grid; }
+  .org-profile-actions :is(a, button) { width: 100%; }
 }
 
-@media (max-width: 370px) {
-  .org-menu { gap: 12px; }
-  .org-menu a > svg { display: none; }
+@media (max-width: 360px) {
+  .org-facts > div { grid-template-columns: 104px minmax(0, 1fr); }
+  .org-members { grid-template-columns: minmax(0, 1fr); }
 }

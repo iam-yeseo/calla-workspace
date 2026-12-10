@@ -33,7 +33,7 @@ export function ProfileSettings({ employee, workspace, onSave, onCancel }: {
   return (
     <form className="profile-form" onSubmit={submit}>
       <div className="profile-summary">
-        <span className="profile-avatar" data-color={avatar} aria-hidden="true">{employee.name.slice(-2)}</span>
+        <span className="profile-avatar" data-color={avatar} aria-hidden="true">{employee.name.trim().slice(0, 1)}</span>
         <div><strong>{employee.name}</strong><p>{[department, employee.rank, employee.position].filter(Boolean).join(" · ")}</p></div>
       </div>
       <fieldset className="profile-colors"><legend>프로필 색상</legend>
